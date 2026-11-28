@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Add per-category scatterplots for exactly two requested genes, preserving
+  the existing heatmaps and correlation/p-value/FDR matrices.
+- Export plotted sample coordinates and paired-sample/exclusion statistics.
+  Reuse the correlation matrices' statistics and share axis ranges across groups.
+- Treat nonfinite expression consistently as missing for both statistics and
+  plotting. Skip plots with insufficient paired observations or constant values.
+- Add deterministic Pearson/Spearman, missingness, panel and output-packaging
+  checks. The published v0.1.1 image and OncoChat deployment are unchanged.
+
 ## 0.1.1 — 2026-10-25
 
 - Adds a selectable correlation-heatmap style: the circle/bubble view is now the default, and `--heatmap-style square` retains the colored-square alternative.

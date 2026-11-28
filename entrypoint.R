@@ -9,7 +9,8 @@ if (length(args) == 0L || any(args %in% c("--help", "-h"))) {
       "          --genes GENE1,GENE2 --category-column NAME --categories VALUE1,VALUE2\n\n",
       "Optional: --samples ID1,ID2 --duplicate-policy sum|max --correlation-method pearson|spearman\n",
       "          --min-samples 3 --update-genes true|false --heatmap-style circle|square\n",
-      "          --output-dir DIRECTORY\n", sep = "")
+      "          --output-dir DIRECTORY\n\n",
+      "Exactly two requested genes also produce per-category scatterplots and plotted-data TSVs.\n", sep = "")
   quit(status = 0)
 }
 

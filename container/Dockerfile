@@ -5,7 +5,7 @@ FROM rocker/r-ver:4.5.2
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 LABEL org.opencontainers.image.title="Multi-Correlation Analysis" \
-      org.opencontainers.image.description="Portable gene-gene correlation analysis with category-specific heatmaps and significance tables." \
+      org.opencontainers.image.description="Gene-gene correlations with category heatmaps, two-gene scatterplots and significance tables." \
       org.opencontainers.image.source="https://github.com/NIDAP-Community/multi-correlation-analysis" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}"
@@ -29,7 +29,9 @@ COPY R /app/R
 COPY entrypoint.R /app/entrypoint.R
 COPY test_data /app/test_data
 COPY scripts/smoke_test.R /app/scripts/smoke_test.R
+COPY scripts/test_scatterplots.R /app/scripts/test_scatterplots.R
 RUN Rscript --vanilla /app/scripts/smoke_test.R
+RUN Rscript --vanilla /app/scripts/test_scatterplots.R
 
 ENTRYPOINT ["Rscript", "/app/entrypoint.R"]
 CMD ["--help"]

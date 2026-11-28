@@ -83,12 +83,42 @@ S03,HER2
 
 ## Outputs
 
+The working branch adds automatic scatterplots for requests containing exactly
+two genes. This addition is **not included in the published v0.1.1 image**.
+Build a new image from this source to use it.
+
 For each category, the application writes:
 
 - `<category>_correlation_matrix.tsv`
 - `<category>_p_value_matrix.tsv`
 - `<category>_fdr_matrix.tsv` (Benjamini-Hochberg correction across unique gene pairs)
 - `<category>_correlation_heatmap.png` (circle/bubble by default; square when requested)
+
+For an exactly two-gene request such as `--genes FLT4,STC1`, each eligible
+category also produces:
+
+- `<category>_correlation_scatter.png`: one point per sample, with the first
+  requested gene on x and the second on y; category, paired sample count,
+  Pearson r or Spearman rho, p-value and within-category BH FDR are shown.
+- `<category>_scatter_data.tsv`: the exact sample IDs, category and expression
+  coordinates used in the plot.
+- `<category>_scatter_statistics.tsv`: the statistics, category and paired
+  sample counts, nonfinite-value exclusions and plotting status.
+
+Scatterplots use the same finite paired observations and statistics as the
+matrices. Values stay on the supplied expression scale. Axes share ranges
+across the requested categories. No trend line, extra transformation, pooling,
+or between-group significance test is added. With two genes there is only one
+unique test per category, so its within-category BH FDR equals its p-value.
+Use explicit categories such as `--categories Primary,Normal` to keep tissues
+separate; tissue identities must already be validated in the supplied metadata.
+
+At least `--min-samples` finite paired observations with variation in both
+genes are required for a scatterplot. Pair-level insufficiency is reported in
+the scatter statistics; categories rejected earlier remain documented in
+`analysis_summary.tsv`. No scatterplot is produced for a larger requested
+panel, even if only two genes survive filtering. Existing heatmaps and matrix
+outputs are retained. Use a fresh output directory for each run.
 
 It also writes `analysis_summary.tsv`, `gene_normalization.tsv`, `missing_genes.tsv`, and `run_parameters.tsv` for review and provenance.
 
@@ -98,6 +128,7 @@ Run the compact representative fixture:
 
 ```bash
 bash scripts/run_rscript_project.sh scripts/smoke_test.R
+bash scripts/run_rscript_project.sh scripts/test_scatterplots.R
 ```
 
 After building the image, validate its public container interface:

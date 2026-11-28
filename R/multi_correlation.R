@@ -102,6 +102,8 @@ deduplicate_counts <- function(counts, gene_column, sample_columns, policy) {
 }
 
 correlation_statistics <- function(sample_by_gene, method) {
+  # The statistics and scatterplots use the same finite, pairwise observations.
+  sample_by_gene[!is.finite(sample_by_gene)] <- NA_real_
   gene_count <- ncol(sample_by_gene)
   correlation <- stats::cor(sample_by_gene, method = method, use = "pairwise.complete.obs")
   p_value <- matrix(NA_real_, gene_count, gene_count,
@@ -160,6 +162,50 @@ plot_heatmap <- function(correlation, title, path, style = "circle") {
   }
 }
 
+plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
+                                  prefix, min_samples, axis_limits) {
+  genes <- colnames(sample_by_gene)
+  stopifnot(length(genes) == 2L)
+  keep <- is.finite(sample_by_gene[, 1]) & is.finite(sample_by_gene[, 2])
+  paired <- sample_by_gene[keep, , drop = FALSE]
+  n <- nrow(paired)
+  status <- if (n < min_samples) "insufficient_paired_samples" else if (
+    stats::sd(paired[, 1]) == 0 || stats::sd(paired[, 2]) == 0
+  ) "constant_paired_expression" else "complete"
+  r <- statistics$correlation[genes[1], genes[2]]
+  p <- statistics$p_value[genes[1], genes[2]]
+  fdr <- statistics$fdr[genes[1], genes[2]]
+  utils::write.table(data.frame(
+    category = category, gene_x = genes[1], gene_y = genes[2], method = method,
+    n_category_samples = nrow(sample_by_gene), n_paired_samples = n,
+    n_excluded_nonfinite = sum(!keep), correlation = r, p_value = p, fdr = fdr,
+    status = status, stringsAsFactors = FALSE
+  ), paste0(prefix, "_scatter_statistics.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+  if (status != "complete") return(invisible(status))
+  utils::write.table(data.frame(
+    sample_id = rownames(paired), category = category,
+    gene_x = genes[1], gene_y = genes[2],
+    expression_x = paired[, 1], expression_y = paired[, 2],
+    stringsAsFactors = FALSE
+  ), paste0(prefix, "_scatter_data.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+  grDevices::png(paste0(prefix, "_correlation_scatter.png"),
+                 width = 1800, height = 1600, res = 220)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  graphics::par(mar = c(5, 5, 6, 2))
+  graphics::plot(paired[, 1], paired[, 2],
+                 xlim = axis_limits[[1]], ylim = axis_limits[[2]],
+                 xlab = paste(genes[1], "expression"), ylab = paste(genes[2], "expression"),
+                 main = paste(genes[1], "vs", genes[2], "-", category),
+                 pch = 16, col = grDevices::adjustcolor("#2369A0", alpha.f = 0.55),
+                 cex = 0.85, las = 1)
+  coefficient_label <- if (method == "spearman") "Spearman rho" else "Pearson r"
+  graphics::mtext(sprintf("n = %d | %s = %.3f | p = %.3g | BH FDR = %.3g",
+                         n, coefficient_label, r, p, fdr), side = 3, line = 0.7, cex = 0.8)
+  graphics::mtext("Input expression scale; no additional transformation or fitted line",
+                  side = 1, line = 3.6, cex = 0.7)
+  invisible(status)
+}
+
 run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                   genes, category_column, categories,
                                   samples = character(), duplicate_policy = "max",
@@ -198,6 +244,23 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
   if (!length(categories) || any(tolower(categories) == "all")) {
     requested_categories <- unique(c(setdiff(categories, "all"), "all"))
   } else requested_categories <- categories
+  # Keep axes comparable across the explicitly selected groups. Scatterplots
+  # are bounded to requests for exactly two genes, never all pairs in a panel.
+  scatter_limits <- NULL
+  if (length(normalized_genes) == 2L && length(present_genes) == 2L) {
+    plot_samples <- if (any(tolower(requested_categories) == "all")) selected_samples else {
+      intersect(selected_samples, metadata[[sample_column]][metadata[[category_column]] %in% requested_categories])
+    }
+    plot_values <- t(as.matrix(counts[present_genes, plot_samples, drop = FALSE]))
+    pair_complete <- rowSums(is.finite(plot_values)) == 2L
+    scatter_limits <- lapply(seq_len(2L), function(i) {
+      values <- plot_values[pair_complete, i]
+      if (!length(values)) return(c(0, 1))
+      limits <- range(values)
+      if (diff(limits) == 0) limits <- limits + c(-0.5, 0.5)
+      limits
+    })
+  }
   summary_rows <- list()
   for (category in requested_categories) {
     category_samples <- if (tolower(category) == "all") selected_samples else {
@@ -209,6 +272,7 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
       expression <- as.matrix(counts[present_genes, category_samples, drop = FALSE])
       sample_by_gene <- t(expression)
       colnames(sample_by_gene) <- present_genes
+      sample_by_gene[!is.finite(sample_by_gene)] <- NA_real_
       variable <- vapply(seq_len(ncol(sample_by_gene)), function(i) {
         sum(is.finite(sample_by_gene[, i])) >= min_samples && stats::sd(sample_by_gene[, i], na.rm = TRUE) > 0
       }, logical(1))
@@ -223,6 +287,10 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
         write_matrix_tsv(statistics$correlation, paste0(prefix, "_correlation_matrix.tsv"))
         write_matrix_tsv(statistics$p_value, paste0(prefix, "_p_value_matrix.tsv"))
         write_matrix_tsv(statistics$fdr, paste0(prefix, "_fdr_matrix.tsv"))
+        if (!is.null(scatter_limits) && ncol(sample_by_gene) == 2L) {
+          plot_two_gene_scatter(sample_by_gene, statistics, category, correlation_method,
+                                prefix, min_samples, scatter_limits)
+        }
         plot_heatmap(statistics$correlation,
                      sprintf("Gene correlation: %s (n = %d)", category, length(category_samples)),
                      paste0(prefix, "_correlation_heatmap.png"), style = heatmap_style)
