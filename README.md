@@ -247,3 +247,60 @@ display cap and pair selection are unchanged by `gene_order`.
 All figure footers are omitted. Axis labels, method/statistics annotations,
 titles and the fixed -1 to +1 heatmap legend remain. Expression-scale and
 multiple-testing details belong in the accompanying results/report.
+
+### Scatterplot appearance and optional fits
+
+All scatterplot layouts accept these optional parameters. CLI names use
+hyphens; MCP names use underscores (for example, `fit_method`).
+
+| CLI parameter | Default | Options |
+|---|---|---|
+| `--fit-method` | `none` | `none`, `linear`, `loess` |
+| `--point-color` | `#2369A0` | `#RRGGBB` hex color |
+| `--point-size` | `1` | Relative size multiplier, 0.2–3 |
+| `--point-alpha` | `0.6` | Opacity, 0.05–1 |
+| `--point-shape` | `circle` | `circle`, `square`, `triangle`, `diamond` |
+| `--line-color` | `#E69F00` | `#RRGGBB` hex color; also used for the band |
+| `--line-width` | `2` | 0.5–5 |
+| `--line-type` | `solid` | `solid`, `dashed` |
+| `--confidence-band` | `false` | `true`/`false`; requires a linear or LOESS fit |
+
+For example, append these options to the input/cohort arguments:
+
+```bash
+--fit-method linear --confidence-band true \
+--point-color '#009E73' --point-shape diamond --point-size 1.2 \
+--point-alpha 0.5 --line-color '#E69F00' --line-width 2 --line-type dashed
+```
+
+Fits model plotted y-expression as a function of x-expression using the same
+finite sample pairs as the scatterplot. They never change the requested
+correlation method, p-values or FDR. Choosing a linear fit with Spearman
+correlation does not transform the expression or change rho to Pearson r.
+The fit label appears in the figure title; no footer is added. Default dots
+retain the blue color, with opacity standardized to 0.6 across layouts.
+
+Linear fits use ordinary least squares. Bands are pointwise 95% confidence
+intervals for the fitted mean, not prediction intervals, correlation intervals
+or simultaneous bands. LOESS uses degree 1, span 0.75 and Gaussian family;
+its bands use prediction standard errors and approximate residual degrees of
+freedom. See the R documentation for [linear-model prediction](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/predict.lm.html)
+and [LOESS prediction](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/predict.loess.html).
+
+Curves are evaluated at 200 points within each pair's observed x range, without
+extrapolation. Existing shared data-axis limits are preserved, so bands may be
+clipped at the plotting boundary. LOESS requires at least five finite pairs
+and four distinct x values; above 5,000 pairs it is omitted to bound its
+quadratic standard-error workspace. No subsampling or fallback fit occurs.
+Numerically unstable LOESS fits, nonfinite predictions and other fit failures
+leave the points visible, mark the panel as `Fit unavailable`, and record the
+reason. Warnings are retained. Constant/unavailable correlation pairs keep
+the existing exclusion policy.
+
+Only displayed pairs are fitted; the full correlation test family is unchanged.
+`scatter_style.tsv` records effective styling for direct R and CLI runs.
+Each category exports `_scatter_fit_status.tsv` and `_scatter_fit_curves.tsv`
+with method, sample count, fit status/warnings, confidence-band status and exact
+curve/band coordinates. With no fit, the status is `not_requested` and the curve
+table is empty. The OncoChat stage-out exposes a bounded `scatter_fit_summary`
+and packages both tables. These interface changes remain pending deployment.

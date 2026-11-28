@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add optional linear/LOESS fits and fitted-mean confidence bands to all
+  scatterplot layouts, independent of correlation testing. Export fit status,
+  warnings and curve coordinates; retain points when fitting is unavailable.
+- Add point color, size, opacity and shape plus line color, width and type.
+  Keep blue dots and no fit by default; standardize dot opacity at 0.6.
+
 - Add `--gene-order requested` to override hierarchical heatmap ordering with
   the supplied gene list; record the choice in run parameters.
 - Remove explanatory footers from all heatmaps and scatterplot layouts,

@@ -234,9 +234,136 @@ plot_heatmap <- function(correlation, title, path, style = "circle",
   graphics::text(0.43, -1.15, "NA", adj = 0, cex = 0.8)
 }
 
+scatter_style <- function(fit_method = "none", point_color = "#2369A0", point_size = 1,
+                          point_alpha = 0.6, point_shape = "circle", line_color = "#E69F00",
+                          line_width = 2, line_type = "solid", confidence_band = FALSE) {
+  choice <- function(value, choices, name) {
+    if (length(value) != 1L || is.na(value) || !value %in% choices) stop(name, " must be one of: ", paste(choices, collapse = ", "))
+  }
+  number <- function(value, low, high, name) {
+    if (!is.numeric(value) || length(value) != 1L || !is.finite(value) || value < low || value > high) stop(name, " must be between ", low, " and ", high)
+  }
+  color <- function(value, name) {
+    if (length(value) != 1L || is.na(value) || !grepl("^#[A-Fa-f0-9]{6}$", value)) stop(name, " must be a #RRGGBB hex color.")
+  }
+  choice(fit_method, c("none", "linear", "loess"), "fit_method")
+  choice(point_shape, c("circle", "square", "triangle", "diamond"), "point_shape")
+  choice(line_type, c("solid", "dashed"), "line_type")
+  number(point_size, 0.2, 3, "point_size"); number(point_alpha, 0.05, 1, "point_alpha")
+  number(line_width, 0.5, 5, "line_width"); color(point_color, "point_color"); color(line_color, "line_color")
+  if (!is.logical(confidence_band) || length(confidence_band) != 1L || is.na(confidence_band)) stop("confidence_band must be true or false.")
+  if (confidence_band && fit_method == "none") stop("confidence_band requires linear or loess fit_method.")
+  list(fit_method = fit_method, point_color = point_color, point_size = point_size,
+       point_alpha = point_alpha, point_shape = point_shape, line_color = line_color,
+       line_width = line_width, line_type = line_type, confidence_band = confidence_band)
+}
+
+scatter_fit <- function(x, y, style) {
+  keep <- is.finite(x) & is.finite(y); x <- x[keep]; y <- y[keep]
+  empty <- data.frame(x = numeric(), fitted = numeric(), lower = numeric(), upper = numeric())
+  result <- list(method = style$fit_method, n = length(x), status = "not_requested",
+                 reason = "", warnings = "", confidence_band = FALSE, curve = empty)
+  if (style$fit_method == "none") return(result)
+  result$status <- "unavailable"
+  if (length(x) < 3L || length(unique(x)) < 2L || stats::sd(y) == 0) {
+    result$reason <- "insufficient_variable_data"; return(result)
+  }
+  if (style$fit_method == "loess" && (length(x) < 5L || length(unique(x)) < 4L)) {
+    result$reason <- "loess_requires_five_samples_and_four_distinct_x_values"; return(result)
+  }
+  # LOESS standard errors use quadratic workspace; never silently subsample.
+  if (style$fit_method == "loess" && length(x) > 5000L) {
+    result$reason <- "loess_sample_limit_5000"; return(result)
+  }
+  grid <- data.frame(x = seq(min(x), max(x), length.out = 200L))
+  warnings <- character()
+  prediction <- tryCatch(withCallingHandlers({
+    if (style$fit_method == "linear") {
+      model <- stats::lm(y ~ x, data = data.frame(x = x, y = y))
+      if (style$confidence_band) {
+        p <- stats::predict(model, newdata = grid, interval = "confidence", level = 0.95)
+        data.frame(x = grid$x, fitted = p[, "fit"], lower = p[, "lwr"], upper = p[, "upr"])
+      } else data.frame(x = grid$x, fitted = as.numeric(stats::predict(model, grid)), lower = NA_real_, upper = NA_real_)
+    } else {
+      model <- stats::loess(y ~ x, data = data.frame(x = x, y = y), span = 0.75,
+                            degree = 1, family = "gaussian", control = stats::loess.control(surface = "interpolate"))
+      if (style$confidence_band) {
+        p <- stats::predict(model, newdata = grid, se = TRUE)
+        if (!is.finite(p$df) || p$df <= 0) stop("Nonpositive LOESS residual degrees of freedom")
+        margin <- stats::qt(0.975, p$df) * as.numeric(p$se.fit)
+        data.frame(x = grid$x, fitted = as.numeric(p$fit), lower = as.numeric(p$fit) - margin, upper = as.numeric(p$fit) + margin)
+      } else data.frame(x = grid$x, fitted = as.numeric(stats::predict(model, grid)), lower = NA_real_, upper = NA_real_)
+    }
+  }, warning = function(w) {
+    warnings <<- c(warnings, conditionMessage(w)); invokeRestart("muffleWarning")
+  }), error = function(e) e)
+  result$warnings <- gsub("[\t\r\n]", " ", paste(unique(warnings), collapse = "; "))
+  if (inherits(prediction, "error")) {
+    result$reason <- gsub("[\t\r\n]", " ", conditionMessage(prediction)); return(result)
+  }
+  if (any(!is.finite(prediction$fitted)) || (style$confidence_band &&
+      any(!is.finite(prediction$lower) | !is.finite(prediction$upper)))) {
+    result$reason <- "nonfinite_predictions_or_confidence_bounds"; return(result)
+  }
+  # Numerical warnings from LOESS can indicate unstable local fits. Fail closed.
+  if (style$fit_method == "loess" && length(warnings)) {
+    result$reason <- "loess_numerical_warning"; return(result)
+  }
+  result$status <- "complete"; result$confidence_band <- style$confidence_band
+  result$curve <- prediction; result
+}
+
+scatter_fit_key <- function(x, y) paste(x, y, sep = "::")
+scatter_fit_label <- function(style) {
+  if (style$fit_method == "none") return("")
+  paste0(if (style$fit_method == "linear") "Linear fit" else "LOESS fit",
+         if (style$confidence_band) " (95% mean CI)" else "")
+}
+
+scatter_marks <- function(x, y, fit, style, size = 0.8) {
+  if (fit$status == "complete" && fit$confidence_band) {
+    z <- fit$curve
+    graphics::polygon(c(z$x, rev(z$x)), c(z$lower, rev(z$upper)),
+                      col = grDevices::adjustcolor(style$line_color, alpha.f = 0.18), border = NA)
+  }
+  graphics::points(x, y, pch = c(circle = 16, square = 15, triangle = 17, diamond = 18)[[style$point_shape]],
+                   col = grDevices::adjustcolor(style$point_color, alpha.f = style$point_alpha), cex = size * style$point_size)
+  if (fit$status == "complete") {
+    graphics::lines(fit$curve$x, fit$curve$fitted, col = style$line_color,
+                    lwd = style$line_width, lty = style$line_type)
+  } else if (fit$status == "unavailable") {
+    graphics::legend("topleft", legend = "Fit unavailable", bty = "n", cex = 0.6)
+  }
+}
+
+prepare_scatter_fits <- function(values, pairs, selected, style, prefix, category) {
+  fits <- list(); status_rows <- list(); curve_rows <- list()
+  for (i in selected) {
+    pair <- pairs[i, ]; fit <- scatter_fit(values[, pair$gene_x], values[, pair$gene_y], style)
+    fits[[scatter_fit_key(pair$gene_x, pair$gene_y)]] <- fit
+    status_rows[[length(status_rows) + 1L]] <- data.frame(category = category,
+      gene_x = pair$gene_x, gene_y = pair$gene_y, fit_method = fit$method,
+      n_paired_samples = fit$n, status = fit$status, reason = fit$reason, warnings = fit$warnings,
+      confidence_band = fit$confidence_band, confidence_level = if (fit$confidence_band) 0.95 else NA_real_)
+    if (nrow(fit$curve)) curve_rows[[length(curve_rows) + 1L]] <- cbind(
+      data.frame(category = category, gene_x = pair$gene_x, gene_y = pair$gene_y, fit_method = fit$method), fit$curve)
+  }
+  status <- if (length(status_rows)) do.call(rbind, status_rows) else data.frame(
+    category = character(), gene_x = character(), gene_y = character(), fit_method = character(),
+    n_paired_samples = integer(), status = character(), reason = character(), warnings = character(),
+    confidence_band = logical(), confidence_level = numeric())
+  curves <- if (length(curve_rows)) do.call(rbind, curve_rows) else data.frame(
+    category = character(), gene_x = character(), gene_y = character(), fit_method = character(),
+    x = numeric(), fitted = numeric(), lower = numeric(), upper = numeric())
+  utils::write.table(status, paste0(prefix, "_scatter_fit_status.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+  utils::write.table(curves, paste0(prefix, "_scatter_fit_curves.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+  fits
+}
+
 plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
-                                  prefix, min_samples, axis_limits) {
+                                  prefix, min_samples, axis_limits, style = scatter_style(), fit = NULL) {
   genes <- colnames(sample_by_gene)
+  if (is.null(fit)) fit <- scatter_fit(sample_by_gene[, 1], sample_by_gene[, 2], style)
   stopifnot(length(genes) == 2L)
   keep <- is.finite(sample_by_gene[, 1]) & is.finite(sample_by_gene[, 2])
   paired <- sample_by_gene[keep, , drop = FALSE]
@@ -267,9 +394,10 @@ plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
   graphics::plot(paired[, 1], paired[, 2],
                  xlim = axis_limits[[1]], ylim = axis_limits[[2]],
                  xlab = paste(genes[1], "expression"), ylab = paste(genes[2], "expression"),
-                 main = paste(genes[1], "vs", genes[2], "-", category),
-                 pch = 16, col = grDevices::adjustcolor("#2369A0", alpha.f = 0.55),
-                 cex = 0.85, las = 1)
+                 main = paste0(paste(genes[1], "vs", genes[2], "-", category),
+                               if (style$fit_method != "none") paste0("\n", scatter_fit_label(style)) else ""),
+                 type = "n", las = 1)
+  scatter_marks(paired[, 1], paired[, 2], fit, style, size = 0.85)
   coefficient_label <- if (method == "spearman") "Spearman rho" else "Pearson r"
   graphics::mtext(sprintf("n = %d | %s = %.3f | p = %.3g | BH FDR = %.3g",
                          n, coefficient_label, r, p, fdr), side = 3, line = 0.7, cex = 0.8)
@@ -283,7 +411,12 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                   update_genes = TRUE, heatmap_style = "circle",
                                   output_dir = ".", comparison_mode = "all_pairs",
                                   reference_gene = "", max_scatter_pairs = 36L,
-                                  gene_order = "hierarchical") {
+                                  gene_order = "hierarchical", fit_method = "none",
+                                  point_color = "#2369A0", point_size = 1, point_alpha = 0.6,
+                                  point_shape = "circle", line_color = "#E69F00", line_width = 2,
+                                  line_type = "solid", confidence_band = FALSE) {
+  style <- scatter_style(fit_method, point_color, point_size, point_alpha, point_shape,
+                         line_color, line_width, line_type, confidence_band)
   if (length(gene_order) != 1L || is.na(gene_order) ||
       !gene_order %in% c("hierarchical", "requested")) stop("gene_order must be hierarchical or requested.")
   if (!comparison_mode %in% c("all_pairs", "reference_gene")) stop("Unknown comparison_mode.")
@@ -302,6 +435,8 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
   if (!heatmap_style %in% c("circle", "square")) stop("heatmap_style must be circle or square.")
   if (min_samples < 3L) stop("min_samples must be at least 3.")
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+  utils::write.table(data.frame(option = names(style), value = unlist(style, use.names = FALSE)),
+    file.path(output_dir, "scatter_style.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
 
   gene_column <- resolve_column(names(counts), gene_column, "counts")
   sample_column <- resolve_column(names(metadata), sample_column, "metadata")
@@ -381,7 +516,7 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
         write_matrix_tsv(statistics$fdr, paste0(prefix, "_fdr_matrix.tsv"))
         render_scatter_outputs(sample_by_gene, statistics, category, correlation_method,
                                prefix, min_samples, scatter_limits, comparison_mode,
-                               reference_gene, max_scatter_pairs)
+                               reference_gene, max_scatter_pairs, style)
         plot_heatmap(statistics$correlation,
                      sprintf("Gene correlation: %s (n = %d)", category, length(category_samples)),
                      paste0(prefix, "_correlation_heatmap.png"), style = heatmap_style,
@@ -399,7 +534,7 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
   invisible(summary)
 }
 
-scatter_panel <- function(values, pair, limits, compact = FALSE) {
+scatter_panel <- function(values, pair, limits, compact = FALSE, style = scatter_style(), fit = NULL) {
   xgene <- pair$gene_x; ygene <- pair$gene_y
   if (pair$status != "complete") {
     graphics::plot.new()
@@ -408,18 +543,19 @@ scatter_panel <- function(values, pair, limits, compact = FALSE) {
     return(invisible(NULL))
   }
   keep <- is.finite(values[, xgene]) & is.finite(values[, ygene])
+  if (is.null(fit)) fit <- scatter_fit(values[keep, xgene], values[keep, ygene], style)
   graphics::plot(values[keep, xgene], values[keep, ygene],
-    xlim = limits[[xgene]], ylim = limits[[ygene]], pch = 16,
-    col = grDevices::adjustcolor("#2369A0", alpha.f = 0.6), cex = if (compact) 0.7 else 0.8,
+    xlim = limits[[xgene]], ylim = limits[[ygene]], type = "n",
     xlab = xgene, ylab = ygene, cex.axis = 0.7, cex.lab = 0.8,
     main = "", cex.main = 0.9)
+  scatter_marks(values[keep, xgene], values[keep, ygene], fit, style, if (compact) 0.7 else 0.8)
   if (!compact) graphics::mtext(paste(xgene, "vs", ygene), side = 3, line = 3, font = 2, cex = 0.9)
   if (!compact) graphics::mtext(sprintf("n=%d | %s=%.3f\np=%.3g | BH FDR=%.3g",
     pair$n_paired_samples, if (pair$method == "spearman") "rho" else "r",
     pair$correlation, pair$p_value, pair$fdr), side = 3, line = 0.2, cex = 0.65)
 }
 
-scatter_matrix <- function(values, pairs, limits, category, method, path) {
+scatter_matrix <- function(values, pairs, limits, category, method, path, style = scatter_style(), fits = list()) {
   genes <- colnames(values); n <- length(genes)
   grDevices::png(path, width = max(1800, n * 340), height = max(1800, n * 340), res = 180)
   on.exit(grDevices::dev.off(), add = TRUE)
@@ -434,7 +570,8 @@ scatter_matrix <- function(values, pairs, limits, category, method, path) {
       graphics::mtext(paste0(genes[i], " (n=", length(finite), ")"), side = 3, line = -1, cex = 0.7)
     } else {
       pair <- pairs[pairs$gene_x == genes[min(i, j)] & pairs$gene_y == genes[max(i, j)], , drop = FALSE]
-      if (i > j) scatter_panel(values, pair, limits, compact = TRUE) else {
+      if (i > j) scatter_panel(values, pair, limits, compact = TRUE, style = style,
+                                fit = fits[[scatter_fit_key(pair$gene_x, pair$gene_y)]]) else {
         graphics::plot.new()
         label <- if (pair$status == "complete") sprintf("%s = %.3f\nn = %d\np = %.3g\nBH FDR = %.3g",
           if (method == "spearman") "rho" else "r", pair$correlation, pair$n_paired_samples, pair$p_value, pair$fdr) else
@@ -443,23 +580,25 @@ scatter_matrix <- function(values, pairs, limits, category, method, path) {
       }
     }
   }
-  graphics::mtext(paste("Gene-gene scatterplot matrix:", category), side = 3, outer = TRUE, line = 1.3, cex = 1.1)
+  graphics::mtext(paste0(paste("Gene-gene scatterplot matrix:", category),
+                         if (style$fit_method != "none") paste0("\n", scatter_fit_label(style)) else ""), side = 3, outer = TRUE, line = 1.3, cex = 1.1)
 }
 
-scatter_grid <- function(values, pairs, limits, category, mode, page, pages, path) {
+scatter_grid <- function(values, pairs, limits, category, mode, page, pages, path, style = scatter_style(), fits = list()) {
   columns <- min(3L, nrow(pairs)); rows <- ceiling(nrow(pairs) / columns)
   grDevices::png(path, width = columns * 750, height = rows * 650 + 180, res = 180)
   on.exit(grDevices::dev.off(), add = TRUE)
   graphics::par(mfrow = c(rows, columns), mar = c(4, 4, 5, 1), oma = c(0, 0, 4, 0),
                 mgp = c(2, 0.6, 0), tcl = -0.25, cex = 1)
-  for (i in seq_len(nrow(pairs))) scatter_panel(values, pairs[i, , drop = FALSE], limits)
+  for (i in seq_len(nrow(pairs))) scatter_panel(values, pairs[i, , drop = FALSE], limits, style = style,
+    fit = fits[[scatter_fit_key(pairs$gene_x[i], pairs$gene_y[i])]])
   for (i in seq_len(rows * columns - nrow(pairs))) graphics::plot.new()
-  graphics::mtext(sprintf("%s: %s | page %d/%d", if (mode == "reference_gene") "Reference gene correlations" else "Gene-pair correlations", category, page, pages),
+  graphics::mtext(paste0(sprintf("%s: %s | page %d/%d", if (mode == "reference_gene") "Reference gene correlations" else "Gene-pair correlations", category, page, pages), if (style$fit_method != "none") paste0("\n", scatter_fit_label(style)) else ""),
                   side = 3, outer = TRUE, line = 1.3, cex = 1.15)
 }
 
 render_scatter_outputs <- function(values, statistics, category, method, prefix,
-                                   min_samples, limits, mode, reference_gene, max_pairs) {
+                                   min_samples, limits, mode, reference_gene, max_pairs, style = scatter_style()) {
   pairs <- cbind(category = category, statistics$pairs, stringsAsFactors = FALSE)
   utils::write.table(pairs, paste0(prefix, "_pair_statistics.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
   # Compact wide data plus pair records reconstruct every plotted coordinate
@@ -469,17 +608,21 @@ render_scatter_outputs <- function(values, statistics, category, method, prefix,
   index <- pairs[, c("category", "gene_x", "gene_y", "status")]
   names(index)[4] <- "plot_status"
   index$figure <- ""
+  eligible <- which(pairs$status == "complete")
+  chosen <- if (ncol(values) <= 2L || (mode == "all_pairs" && ncol(values) <= 8L && nrow(pairs) <= max_pairs)) eligible else head(eligible, max_pairs)
+  fits <- prepare_scatter_fits(values, pairs, chosen, style, prefix, category)
   if (ncol(values) == 2L) {
     pair_values <- values[, c(pairs$gene_x[1], pairs$gene_y[1]), drop = FALSE]
     status <- plot_two_gene_scatter(pair_values, statistics, category, method, prefix,
-                                   min_samples, limits[colnames(pair_values)])
+                                   min_samples, limits[colnames(pair_values)], style,
+                                   fits[[scatter_fit_key(pairs$gene_x[1], pairs$gene_y[1])]])
     if (status == "complete") {
       index$plot_status <- "plotted"
       index$figure <- basename(paste0(prefix, "_correlation_scatter.png"))
     }
   } else if (mode == "all_pairs" && ncol(values) <= 8L && nrow(pairs) <= max_pairs) {
     path <- paste0(prefix, "_scatter_matrix.png")
-    scatter_matrix(values, pairs, limits, category, method, path)
+    scatter_matrix(values, pairs, limits, category, method, path, style, fits)
     index$figure <- basename(path)
     index$plot_status <- ifelse(pairs$status == "complete", "plotted", pairs$status)
   } else {
@@ -490,7 +633,7 @@ render_scatter_outputs <- function(values, statistics, category, method, prefix,
     for (page in seq_len(pages)) {
       selected <- chosen[seq.int((page - 1L) * 9L + 1L, min(page * 9L, length(chosen)))]
       path <- paste0(prefix, "_scatter_grid_page_", sprintf("%03d", page), ".png")
-      scatter_grid(values, pairs[selected, , drop = FALSE], limits, category, mode, page, pages, path)
+      scatter_grid(values, pairs[selected, , drop = FALSE], limits, category, mode, page, pages, path, style, fits)
       index$plot_status[selected] <- "plotted"; index$figure[selected] <- basename(path)
     }
   }
