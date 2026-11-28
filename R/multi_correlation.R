@@ -417,6 +417,26 @@ prepare_scatter_fits <- function(values, pairs, selected, style, prefix, categor
   fits
 }
 
+# Plotting windows never subset the inputs to statistics or fits.
+expression_limits <- function(values, zoom = FALSE) {
+  setNames(lapply(seq_len(ncol(values)), function(i) {
+    finite <- values[is.finite(values[, i]), i]
+    if (!length(finite)) return(c(0, 1))
+    limits <- if (zoom) as.numeric(stats::quantile(finite, c(0.01, 0.99), type = 7)) else range(finite)
+    if (diff(limits) == 0) limits <- range(finite)
+    if (diff(limits) == 0) limits <- limits + c(-0.5, 0.5)
+    limits
+  }), colnames(values))
+}
+outside_view <- function(x, y, xlim, ylim) {
+  sum(is.finite(x) & is.finite(y) & (x < xlim[1] | x > xlim[2] | y < ylim[1] | y > ylim[2]))
+}
+scatter_title_suffix <- function(style) {
+  labels <- c(style$view_label, scatter_fit_label(style))
+  labels <- labels[nzchar(labels)]
+  if (length(labels)) paste0("\n", paste(labels, collapse = " | ")) else ""
+}
+
 plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
                                   prefix, min_samples, axis_limits, style = scatter_style(), fit = NULL, coloring = NULL) {
   genes <- colnames(sample_by_gene)
@@ -447,15 +467,19 @@ plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
   grDevices::png(paste0(prefix, "_correlation_scatter.png"),
                  width = 1800 + if (is.null(coloring)) 0 else 360, height = 1600, res = 220)
   on.exit(grDevices::dev.off(), add = TRUE)
-  graphics::par(mar = c(5, 5, 6, 2), oma = c(0, 0, 0, if (is.null(coloring)) 0 else 9))
+  graphics::par(mar = c(5, 5, 7, 2), oma = c(0, 0, 0, if (is.null(coloring)) 0 else 9))
   graphics::plot(paired[, 1], paired[, 2],
                  xlim = axis_limits[[1]], ylim = axis_limits[[2]],
+                 xaxs = if (isTRUE(style$zoom)) "i" else "r", yaxs = if (isTRUE(style$zoom)) "i" else "r",
                  xlab = paste(genes[1], "expression"), ylab = paste(genes[2], "expression"),
-                 main = paste0(paste(genes[1], "vs", genes[2], "-", category),
-                               if (style$fit_method != "none") paste0("\n", scatter_fit_label(style)) else ""),
+                 main = "",
                  type = "n", las = 1)
+  graphics::mtext(paste(genes[1], "vs", genes[2], "-", category), side = 3, line = 5, font = 2, cex = 1.1)
+  graphics::mtext(sub("^\\n", "", scatter_title_suffix(style)), side = 3, line = 3.5, cex = 0.85)
   scatter_marks(paired[, 1], paired[, 2], fit, style, size = 0.85,
     point_colors = sample_point_colors(coloring, rownames(paired), style$point_color))
+  if (isTRUE(style$zoom)) graphics::mtext(sprintf("%d points outside view; statistics use all %d pairs",
+    outside_view(paired[, 1], paired[, 2], axis_limits[[1]], axis_limits[[2]]), n), side = 3, line = 2, cex = 0.75)
   coefficient_label <- if (method == "spearman") "Spearman rho" else "Pearson r"
   graphics::mtext(sprintf("n = %d | %s = %.3f | p = %.3g | BH FDR = %.3g",
                          n, coefficient_label, r, p, fdr), side = 3, line = 0.7, cex = 0.8)
@@ -473,7 +497,11 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                   gene_order = "hierarchical", fit_method = "none",
                                   point_color = "#2369A0", point_size = 1, point_alpha = 0.6,
                                   point_shape = "circle", line_color = "#E69F00", line_width = 2,
-                                  line_type = "solid", confidence_band = FALSE, color_by = "") {
+                                  line_type = "solid", confidence_band = FALSE, color_by = "",
+                                  axis_range = "shared", zoom_view = FALSE) {
+  if (length(axis_range) != 1L || is.na(axis_range) || !axis_range %in% c("shared", "category"))
+    stop("axis_range must be shared or category.")
+  if (!is.logical(zoom_view) || length(zoom_view) != 1L || is.na(zoom_view)) stop("zoom_view must be true or false.")
   style <- scatter_style(fit_method, point_color, point_size, point_alpha, point_shape,
                          line_color, line_width, line_type, confidence_band)
   if (length(gene_order) != 1L || is.na(gene_order) ||
@@ -530,6 +558,10 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
   if (anyDuplicated(vapply(requested_categories, safe_name, character(1)))) {
     stop("Requested category names collide after filename sanitization.")
   }
+  if (zoom_view) {
+    names <- vapply(requested_categories, safe_name, character(1))
+    if (anyDuplicated(c(names, paste0(names, "_zoom")))) stop("Category names collide with zoom output names.")
+  }
   plot_samples <- if (any(tolower(requested_categories) == "all")) selected_samples else {
     intersect(selected_samples, metadata[[sample_column]][metadata[[category_column]] %in% requested_categories])
   }
@@ -577,7 +609,7 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
         write_matrix_tsv(statistics$fdr, paste0(prefix, "_fdr_matrix.tsv"))
         render_scatter_outputs(sample_by_gene, statistics, category, correlation_method,
                                prefix, min_samples, scatter_limits, comparison_mode,
-                               reference_gene, max_scatter_pairs, style, coloring)
+                               reference_gene, max_scatter_pairs, style, coloring, axis_range, zoom_view)
         plot_heatmap(statistics$correlation,
                      sprintf("Gene correlation: %s (n = %d)", category, length(category_samples)),
                      paste0(prefix, "_correlation_heatmap.png"), style = heatmap_style,
@@ -607,10 +639,14 @@ scatter_panel <- function(values, pair, limits, compact = FALSE, style = scatter
   if (is.null(fit)) fit <- scatter_fit(values[keep, xgene], values[keep, ygene], style)
   graphics::plot(values[keep, xgene], values[keep, ygene],
     xlim = limits[[xgene]], ylim = limits[[ygene]], type = "n",
+    xaxs = if (isTRUE(style$zoom)) "i" else "r", yaxs = if (isTRUE(style$zoom)) "i" else "r",
     xlab = xgene, ylab = ygene, cex.axis = 0.7, cex.lab = 0.8,
     main = "", cex.main = 0.9)
   scatter_marks(values[keep, xgene], values[keep, ygene], fit, style, if (compact) 0.7 else 0.8,
     sample_point_colors(coloring, rownames(values)[keep], style$point_color))
+  if (isTRUE(style$zoom)) graphics::mtext(sprintf("%d outside view",
+    outside_view(values[, xgene], values[, ygene], limits[[xgene]], limits[[ygene]])),
+    side = 3, line = if (compact) -1 else 1.8, cex = 0.6)
   if (!compact) graphics::mtext(paste(xgene, "vs", ygene), side = 3, line = 3, font = 2, cex = 0.9)
   if (!compact) graphics::mtext(sprintf("n=%d | %s=%.3f\np=%.3g | BH FDR=%.3g",
     pair$n_paired_samples, if (pair$method == "spearman") "rho" else "r",
@@ -643,7 +679,7 @@ scatter_matrix <- function(values, pairs, limits, category, method, path, style 
     }
   }
   graphics::mtext(paste0(paste("Gene-gene scatterplot matrix:", category),
-                         if (style$fit_method != "none") paste0("\n", scatter_fit_label(style)) else ""), side = 3, outer = TRUE, line = 1.3, cex = 1.1)
+                         scatter_title_suffix(style)), side = 3, outer = TRUE, line = 1.3, cex = 1.1)
   scatter_color_legend(coloring, style)
 }
 
@@ -656,13 +692,14 @@ scatter_grid <- function(values, pairs, limits, category, mode, page, pages, pat
   for (i in seq_len(nrow(pairs))) scatter_panel(values, pairs[i, , drop = FALSE], limits, style = style,
     fit = fits[[scatter_fit_key(pairs$gene_x[i], pairs$gene_y[i])]], coloring = coloring)
   for (i in seq_len(rows * columns - nrow(pairs))) graphics::plot.new()
-  graphics::mtext(paste0(sprintf("%s: %s | page %d/%d", if (mode == "reference_gene") "Reference gene correlations" else "Gene-pair correlations", category, page, pages), if (style$fit_method != "none") paste0("\n", scatter_fit_label(style)) else ""),
+  graphics::mtext(paste0(sprintf("%s: %s | page %d/%d", if (mode == "reference_gene") "Reference gene correlations" else "Gene-pair correlations", category, page, pages), scatter_title_suffix(style)),
                   side = 3, outer = TRUE, line = 1.3, cex = 1.15)
   scatter_color_legend(coloring, style)
 }
 
 render_scatter_outputs <- function(values, statistics, category, method, prefix,
-                                   min_samples, limits, mode, reference_gene, max_pairs, style = scatter_style(), coloring = NULL) {
+                                   min_samples, limits, mode, reference_gene, max_pairs, style = scatter_style(), coloring = NULL,
+                                   axis_range = "shared", zoom_view = FALSE) {
   pairs <- cbind(category = category, statistics$pairs, stringsAsFactors = FALSE)
   utils::write.table(pairs, paste0(prefix, "_pair_statistics.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
   # Compact wide data plus pair records reconstruct every plotted coordinate
@@ -679,32 +716,53 @@ render_scatter_outputs <- function(values, statistics, category, method, prefix,
   eligible <- which(pairs$status == "complete")
   chosen <- if (ncol(values) <= 2L || (mode == "all_pairs" && ncol(values) <= 8L && nrow(pairs) <= max_pairs)) eligible else head(eligible, max_pairs)
   fits <- prepare_scatter_fits(values, pairs, chosen, style, prefix, category)
-  if (ncol(values) == 2L) {
-    pair_values <- values[, c(pairs$gene_x[1], pairs$gene_y[1]), drop = FALSE]
-    status <- plot_two_gene_scatter(pair_values, statistics, category, method, prefix,
-                                   min_samples, limits[colnames(pair_values)], style,
-                                   fits[[scatter_fit_key(pairs$gene_x[1], pairs$gene_y[1])]], coloring)
-    if (status == "complete") {
-      index$plot_status <- "plotted"
-      index$figure <- basename(paste0(prefix, "_correlation_scatter.png"))
+  base_prefix <- prefix
+  full_limits <- if (axis_range == "shared") limits else expression_limits(values)
+  for (view in c("full", if (zoom_view) "zoom")) {
+    prefix <- if (view == "full") base_prefix else paste0(base_prefix, "_zoom")
+    limits <- if (view == "full") full_limits else expression_limits(values, zoom = TRUE)
+    style$zoom <- view == "zoom"
+    style$view_label <- if (style$zoom) "ZOOM: 1-99% per gene" else
+      if (axis_range == "category") "Full range within category" else ""
+    if (ncol(values) == 2L) {
+      pair_values <- values[, c(pairs$gene_x[1], pairs$gene_y[1]), drop = FALSE]
+      status <- plot_two_gene_scatter(pair_values, statistics, category, method, prefix,
+                                     min_samples, limits[colnames(pair_values)], style,
+                                     fits[[scatter_fit_key(pairs$gene_x[1], pairs$gene_y[1])]], coloring)
+      if (status == "complete") {
+        index$plot_status <- "plotted"
+        index$figure <- basename(paste0(prefix, "_correlation_scatter.png"))
+      }
+    } else if (mode == "all_pairs" && ncol(values) <= 8L && nrow(pairs) <= max_pairs) {
+      path <- paste0(prefix, "_scatter_matrix.png")
+      scatter_matrix(values, pairs, limits, category, method, path, style, fits, coloring)
+      index$figure <- basename(path)
+      index$plot_status <- ifelse(pairs$status == "complete", "plotted", pairs$status)
+    } else {
+      eligible <- which(pairs$status == "complete")
+      chosen <- head(eligible, max_pairs)
+      index$plot_status[eligible] <- "omitted_display_limit"
+      pages <- ceiling(length(chosen) / 9)
+      for (page in seq_len(pages)) {
+        selected <- chosen[seq.int((page - 1L) * 9L + 1L, min(page * 9L, length(chosen)))]
+        path <- paste0(prefix, "_scatter_grid_page_", sprintf("%03d", page), ".png")
+        scatter_grid(values, pairs[selected, , drop = FALSE], limits, category, mode, page, pages, path, style, fits, coloring)
+        index$plot_status[selected] <- "plotted"; index$figure[selected] <- basename(path)
+      }
     }
-  } else if (mode == "all_pairs" && ncol(values) <= 8L && nrow(pairs) <= max_pairs) {
-    path <- paste0(prefix, "_scatter_matrix.png")
-    scatter_matrix(values, pairs, limits, category, method, path, style, fits, coloring)
-    index$figure <- basename(path)
-    index$plot_status <- ifelse(pairs$status == "complete", "plotted", pairs$status)
-  } else {
-    eligible <- which(pairs$status == "complete")
-    chosen <- head(eligible, max_pairs)
-    index$plot_status[eligible] <- "omitted_display_limit"
-    pages <- ceiling(length(chosen) / 9)
-    for (page in seq_len(pages)) {
-      selected <- chosen[seq.int((page - 1L) * 9L + 1L, min(page * 9L, length(chosen)))]
-      path <- paste0(prefix, "_scatter_grid_page_", sprintf("%03d", page), ".png")
-      scatter_grid(values, pairs[selected, , drop = FALSE], limits, category, mode, page, pages, path, style, fits, coloring)
-      index$plot_status[selected] <- "plotted"; index$figure[selected] <- basename(path)
+    utils::write.table(index, paste0(prefix, "_scatter_plot_index.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+    shown <- which(index$plot_status == "plotted")
+    if (length(shown)) {
+      viewport <- do.call(rbind, lapply(shown, function(i) {
+        x <- pairs$gene_x[i]; y <- pairs$gene_y[i]
+        data.frame(category = category, view = view, axis_range = if (style$zoom) "category_quantile_01_99" else axis_range,
+          gene_x = x, gene_y = y, x_min = limits[[x]][1], x_max = limits[[x]][2],
+          y_min = limits[[y]][1], y_max = limits[[y]][2], n_analyzed = pairs$n_paired_samples[i],
+          n_outside_view = outside_view(values[, x], values[, y], limits[[x]], limits[[y]]),
+          figure = index$figure[i])
+      }))
+      utils::write.table(viewport, paste0(prefix, "_scatter_viewports.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
     }
   }
-  utils::write.table(index, paste0(prefix, "_scatter_plot_index.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
   invisible(index)
 }

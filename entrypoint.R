@@ -11,6 +11,7 @@ if (length(args) == 0L || any(args %in% c("--help", "-h"))) {
       "          --min-samples 3 --update-genes true|false --heatmap-style circle|square\n",
       "          --comparison-mode all_pairs|reference_gene --reference-gene SYMBOL\n",
       "          --gene-order hierarchical|requested --color-by METADATA_COLUMN\n",
+      "          --axis-range shared|category --zoom-view true|false\n",
       "          --fit-method none|linear|loess --confidence-band true|false\n",
       "          --point-color '#2369A0' --point-size 1 --point-alpha 0.6\n",
       "          --point-shape circle|square|triangle|diamond\n",
@@ -49,12 +50,14 @@ allowed <- c("counts", "metadata", "gene-column", "sample-column", "genes", "cat
              "samples", "duplicate-policy", "correlation-method", "min-samples", "update-genes",
              "heatmap-style", "gene-order", "comparison-mode", "reference-gene", "max-scatter-pairs", "output-dir",
              "fit-method", "point-color", "point-size", "point-alpha", "point-shape",
-             "line-color", "line-width", "line-type", "confidence-band", "color-by")
+             "line-color", "line-width", "line-type", "confidence-band", "color-by", "axis-range", "zoom-view")
 unknown <- setdiff(names(options), allowed)
 if (length(unknown)) stop("Unknown options: ", paste(unknown, collapse = ", "))
 options$`comparison-mode` <- options$`comparison-mode` %||% "all_pairs"
 options$`reference-gene` <- options$`reference-gene` %||% ""
 options$`max-scatter-pairs` <- options$`max-scatter-pairs` %||% "36"
+options$`axis-range` <- options$`axis-range` %||% "shared"
+options$`zoom-view` <- options$`zoom-view` %||% "false"
 options$`color-by` <- options$`color-by` %||% ""
 options$`gene-order` <- options$`gene-order` %||% "hierarchical"
 options$`heatmap-style` <- tolower(options$`heatmap-style` %||% "circle")
@@ -84,7 +87,8 @@ summary <- run_multi_correlation(
   point_size = as.numeric(options$`point-size`), point_alpha = as.numeric(options$`point-alpha`),
   point_shape = options$`point-shape`, line_color = options$`line-color`,
   line_width = as.numeric(options$`line-width`), line_type = options$`line-type`,
-  confidence_band = parse_bool(options$`confidence-band`), color_by = options$`color-by`)
+  confidence_band = parse_bool(options$`confidence-band`), color_by = options$`color-by`,
+  axis_range = options$`axis-range`, zoom_view = parse_bool(options$`zoom-view`))
 utils::write.table(data.frame(option = names(options), value = unlist(options, use.names = FALSE)),
                    file.path(options$`output-dir` %||% "/output", "run_parameters.tsv"),
                    sep = "\t", quote = FALSE, row.names = FALSE)

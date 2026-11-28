@@ -32,6 +32,10 @@ COPY scripts/smoke_test.R /app/scripts/smoke_test.R
 COPY scripts/test_scatterplots.R /app/scripts/test_scatterplots.R
 COPY scripts/test_comparison_modes.R /app/scripts/test_comparison_modes.R
 COPY scripts/test_heatmap_scale.R /app/scripts/test_heatmap_scale.R
+COPY scripts/test_scatter_style.R scripts/test_color_by.R scripts/test_axis_views.R /app/scripts/
+RUN Rscript --vanilla /app/scripts/test_scatter_style.R
+RUN Rscript --vanilla /app/scripts/test_color_by.R
+RUN Rscript --vanilla /app/scripts/test_axis_views.R
 RUN Rscript --vanilla /app/scripts/smoke_test.R
 RUN Rscript --vanilla /app/scripts/test_scatterplots.R
 RUN Rscript --vanilla /app/scripts/test_comparison_modes.R

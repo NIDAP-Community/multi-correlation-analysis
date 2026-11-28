@@ -347,3 +347,31 @@ response-colored tests and previews use explicitly synthetic data.
 Deployment requires the matching analysis, stage-in and stage-out images plus
 the updated Fargate launcher and pending manifest. The launcher sends
 `CORRELATION_COLOR_BY` to stage-in and `--color-by` to the analysis container.
+
+### Full-range and zoomed scatterplot views
+
+`--axis-range shared` (default) keeps matching gene axes across the requested
+categories, making tumor/normal comparisons easier. `--axis-range category`
+uses each category's full observed gene range instead. Both retain all points.
+
+`--zoom-view true` adds separate, labeled zoom figures alongside the full-range
+figures. Zoom limits are the 1st and 99th percentiles of each gene's finite
+values within the category (R quantile type 7). These are per-gene limits, not
+a claim that exactly 98% of pairs are visible. Degenerate quantiles fall back
+to the full observed range. Points outside the window are clipped only for
+display; every statistic and fitted line still uses all eligible observations.
+Each zoom panel reports how many paired observations fall outside its window.
+No outliers are removed or winsorized, and no fit is recalculated for the zoom.
+
+MCP parameter names are `axis_range` and `zoom_view` (default `false`).
+Full-range files keep their original names. Additional views insert `_zoom`
+after the category name. Each view exports `_scatter_viewports.tsv` with
+gene-pair bounds, analyzed sample count, outside-view count and figure name.
+The stage-out returns `scatter_view_summary` and packages both views. Heatmaps
+retain coefficient scales; these options affect scatterplot axes only.
+
+Full-range plots are the primary comparison view. A zoom is supplementary,
+especially when isolated high-expression values compress the main cluster.
+Zoom limits may differ between categories and should not be used to compare
+absolute expression ranges across tissues. Image limits in the stage-out
+still apply; inspect `skipped_outputs` for large requests with many categories.
