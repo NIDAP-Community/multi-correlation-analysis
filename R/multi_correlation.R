@@ -184,7 +184,7 @@ plot_heatmap <- function(correlation, title, path, style = "circle",
   grDevices::png(path, width = 1800, height = 1600, res = 220)
   on.exit(grDevices::dev.off(), add = TRUE)
   graphics::layout(matrix(c(1, 2), nrow = 1), widths = c(5, 1.3))
-  graphics::par(oma = c(2, 0, 0, 0), mar = c(2, 6, 6, 0.5))
+  graphics::par(oma = c(0, 0, 0, 0), mar = c(2, 6, 6, 0.5))
   graphics::plot.new()
   graphics::plot.window(xlim = c(0.5, n + 0.5), ylim = c(0.5, n + 0.5),
                          asp = 1, xaxs = "i", yaxs = "i")
@@ -224,12 +224,14 @@ plot_heatmap <- function(correlation, title, path, style = "circle",
   ticks <- c(-1, -0.5, 0, 0.5, 1)
   graphics::axis(4, at = ticks, labels = c("-1", "-0.5", "0", "0.5", "1"),
                  pos = 0.35, las = 1, cex.axis = 0.85, tck = -0.07)
-  graphics::text(0.2, 1.2, correlation_label, cex = 0.85, xpd = NA)
+  # Keep the title inside the dedicated legend panel, including longer labels.
+  legend_title <- gsub(" ", "\n", correlation_label, fixed = TRUE)
+  title_cex <- 0.78
+  title_width <- max(graphics::strwidth(strsplit(legend_title, "\n", fixed = TRUE)[[1]], cex = title_cex))
+  if (title_width > 0.85) title_cex <- title_cex * 0.85 / title_width
+  graphics::text(0.1, 1.2, legend_title, adj = c(0, 0.5), cex = title_cex, xpd = FALSE)
   graphics::rect(0.1, -1.2, 0.35, -1.1, col = "#E5E5E5", border = "#555555")
   graphics::text(0.43, -1.15, "NA", adj = 0, cex = 0.8)
-  note <- if (style == "circle") "Circle area = |correlation|; blue = negative, white = zero, red = positive" else
-    "Fixed correlation scale: blue = -1, white = 0, red = +1; grey = not tested/unavailable"
-  graphics::mtext(note, side = 1, outer = TRUE, line = 0.4, cex = 0.75)
 }
 
 plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
