@@ -273,8 +273,6 @@ plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
   coefficient_label <- if (method == "spearman") "Spearman rho" else "Pearson r"
   graphics::mtext(sprintf("n = %d | %s = %.3f | p = %.3g | BH FDR = %.3g",
                          n, coefficient_label, r, p, fdr), side = 3, line = 0.7, cex = 0.8)
-  graphics::mtext("Input expression scale; no additional transformation or fitted line",
-                  side = 1, line = 3.6, cex = 0.7)
   invisible(status)
 }
 
@@ -284,7 +282,10 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                   correlation_method = "spearman", min_samples = 3L,
                                   update_genes = TRUE, heatmap_style = "circle",
                                   output_dir = ".", comparison_mode = "all_pairs",
-                                  reference_gene = "", max_scatter_pairs = 36L) {
+                                  reference_gene = "", max_scatter_pairs = 36L,
+                                  gene_order = "hierarchical") {
+  if (length(gene_order) != 1L || is.na(gene_order) ||
+      !gene_order %in% c("hierarchical", "requested")) stop("gene_order must be hierarchical or requested.")
   if (!comparison_mode %in% c("all_pairs", "reference_gene")) stop("Unknown comparison_mode.")
   if (length(reference_gene) != 1L || is.na(reference_gene)) stop("reference_gene must be one gene symbol.")
   if (comparison_mode == "reference_gene" && (!nzchar(reference_gene) || !reference_gene %in% genes)) {
@@ -371,7 +372,8 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
       } else {
         sample_by_gene <- sample_by_gene[, variable, drop = FALSE]
         statistics <- correlation_statistics(sample_by_gene, correlation_method, reference_gene, min_samples)
-        order <- ordered_correlation(statistics$correlation)
+        order <- if (gene_order == "requested") seq_len(ncol(sample_by_gene)) else
+          ordered_correlation(statistics$correlation)
         for (name in c("correlation", "p_value", "fdr")) statistics[[name]] <- statistics[[name]][order, order, drop = FALSE]
         prefix <- file.path(output_dir, safe_name(category))
         write_matrix_tsv(statistics$correlation, paste0(prefix, "_correlation_matrix.tsv"))
@@ -421,7 +423,7 @@ scatter_matrix <- function(values, pairs, limits, category, method, path) {
   genes <- colnames(values); n <- length(genes)
   grDevices::png(path, width = max(1800, n * 340), height = max(1800, n * 340), res = 180)
   on.exit(grDevices::dev.off(), add = TRUE)
-  graphics::par(mfrow = c(n, n), mar = c(3, 3, 0.8, 0.5), oma = c(3, 0, 4, 0),
+  graphics::par(mfrow = c(n, n), mar = c(3, 3, 0.8, 0.5), oma = c(0, 0, 4, 0),
                 mgp = c(1.6, 0.45, 0), tcl = -0.25, cex = 1)
   for (i in seq_len(n)) for (j in seq_len(n)) {
     if (i == j) {
@@ -442,20 +444,18 @@ scatter_matrix <- function(values, pairs, limits, category, method, path) {
     }
   }
   graphics::mtext(paste("Gene-gene scatterplot matrix:", category), side = 3, outer = TRUE, line = 1.3, cex = 1.1)
-  graphics::mtext("Input expression scale; BH correction across valid unique pairs within this group", side = 1, outer = TRUE, line = 1, cex = 0.75)
 }
 
 scatter_grid <- function(values, pairs, limits, category, mode, page, pages, path) {
   columns <- min(3L, nrow(pairs)); rows <- ceiling(nrow(pairs) / columns)
   grDevices::png(path, width = columns * 750, height = rows * 650 + 180, res = 180)
   on.exit(grDevices::dev.off(), add = TRUE)
-  graphics::par(mfrow = c(rows, columns), mar = c(4, 4, 5, 1), oma = c(2, 0, 4, 0),
+  graphics::par(mfrow = c(rows, columns), mar = c(4, 4, 5, 1), oma = c(0, 0, 4, 0),
                 mgp = c(2, 0.6, 0), tcl = -0.25, cex = 1)
   for (i in seq_len(nrow(pairs))) scatter_panel(values, pairs[i, , drop = FALSE], limits)
   for (i in seq_len(rows * columns - nrow(pairs))) graphics::plot.new()
   graphics::mtext(sprintf("%s: %s | page %d/%d", if (mode == "reference_gene") "Reference gene correlations" else "Gene-pair correlations", category, page, pages),
                   side = 3, outer = TRUE, line = 1.3, cex = 1.15)
-  graphics::mtext("Input expression scale; pairwise finite samples; no fitted line", side = 1, outer = TRUE, line = 0.5, cex = 0.8)
 }
 
 render_scatter_outputs <- function(values, statistics, category, method, prefix,

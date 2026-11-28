@@ -10,6 +10,7 @@ if (length(args) == 0L || any(args %in% c("--help", "-h"))) {
       "Optional: --samples ID1,ID2 --duplicate-policy sum|max --correlation-method pearson|spearman\n",
       "          --min-samples 3 --update-genes true|false --heatmap-style circle|square\n",
       "          --comparison-mode all_pairs|reference_gene --reference-gene SYMBOL\n",
+      "          --gene-order hierarchical|requested\n",
       "          --max-scatter-pairs 36 --output-dir DIRECTORY\n\n",
       "Small panels produce scatterplot matrices; reference-gene and larger panels use paginated grids.\n", sep = "")
   quit(status = 0)
@@ -42,12 +43,13 @@ source(file.path(script_dir, "R", "multi_correlation.R"))
 options <- parse_options(args)
 allowed <- c("counts", "metadata", "gene-column", "sample-column", "genes", "category-column", "categories",
              "samples", "duplicate-policy", "correlation-method", "min-samples", "update-genes",
-             "heatmap-style", "comparison-mode", "reference-gene", "max-scatter-pairs", "output-dir")
+             "heatmap-style", "gene-order", "comparison-mode", "reference-gene", "max-scatter-pairs", "output-dir")
 unknown <- setdiff(names(options), allowed)
 if (length(unknown)) stop("Unknown options: ", paste(unknown, collapse = ", "))
 options$`comparison-mode` <- options$`comparison-mode` %||% "all_pairs"
 options$`reference-gene` <- options$`reference-gene` %||% ""
 options$`max-scatter-pairs` <- options$`max-scatter-pairs` %||% "36"
+options$`gene-order` <- options$`gene-order` %||% "hierarchical"
 options$`heatmap-style` <- tolower(options$`heatmap-style` %||% "circle")
 required <- c("counts", "metadata", "gene-column", "sample-column", "genes", "category-column", "categories")
 missing <- required[!required %in% names(options)]
@@ -63,7 +65,7 @@ summary <- run_multi_correlation(
   correlation_method = options$`correlation-method` %||% "spearman",
   min_samples = as.integer(options$`min-samples` %||% 3L),
   update_genes = parse_bool(options$`update-genes` %||% "true"),
-  heatmap_style = options$`heatmap-style`,
+  heatmap_style = options$`heatmap-style`, gene_order = options$`gene-order`,
   output_dir = options$`output-dir` %||% "/output",
   comparison_mode = options$`comparison-mode`, reference_gene = options$`reference-gene`,
   max_scatter_pairs = as.numeric(options$`max-scatter-pairs`))

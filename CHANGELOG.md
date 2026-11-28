@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `--gene-order requested` to override hierarchical heatmap ordering with
+  the supplied gene list; record the choice in run parameters.
+- Remove explanatory footers from all heatmaps and scatterplot layouts,
+  preserving axis labels, statistics and legends.
+
 - Fix heatmap colors to blue (-1), white (0), red (+1), with a visible labeled
   legend in both circle and square styles. Use one base-R renderer so optional
   package availability cannot change scale, direction or legend behavior.

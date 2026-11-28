@@ -60,7 +60,7 @@ docker run --rm --platform linux/amd64 \
 
 `--categories all` analyzes every selected sample in addition to any named category. `--samples` accepts a comma-separated list or a file with one sample ID per line. For duplicate gene rows, use `sum` for RNA-seq-style counts and `max` for probe-style microarray data.
 
-`--heatmap-style circle` is the default bubble view: circle area represents correlation magnitude and color represents direction. Use `--heatmap-style square` for the same data and labels in a colored-square matrix. Both retain the correlation-based gene ordering and coefficient labels. The Benjamini-Hochberg FDR matrix is always written as a separate output.
+`--heatmap-style circle` is the default bubble view: circle area represents correlation magnitude and color represents direction. Use `--heatmap-style square` for the same data and labels in a colored-square matrix. Both retain coefficient labels. Gene ordering defaults to hierarchical clustering within each category; `--gene-order requested` overrides clustering and uses the order in `--genes` on both axes and in the exported matrices. The Benjamini-Hochberg FDR matrix is always written as a separate output.
 
 ## Input file formats
 
@@ -229,3 +229,21 @@ This software is provided as-is for research use. Please report issues at [NIDAP
 **Base image:** `rocker/r-ver:4.5.2`
 
 **Template reference:** v5
+
+### User-selected gene order
+
+Use `--gene-order requested --genes STC1,FLT4,PTEN,SPRY2,CKM` to keep that
+sequence in the bubble/square heatmaps and coefficient/p-value/FDR matrices.
+The default is `--gene-order hierarchical`, which clusters each group
+independently using distance `1 - correlation`. Where clustering cannot run
+(for example, incomplete matrices in reference mode), input order is retained.
+
+Requested order follows the existing gene normalization and deduplication;
+missing or constant genes remain excluded and documented in the status tables.
+Changing this option alone never changes tested pairs, coefficients, p-values
+or BH adjustment. Scatterplots already follow the supplied gene list; their
+display cap and pair selection are unchanged by `gene_order`.
+
+All figure footers are omitted. Axis labels, method/statistics annotations,
+titles and the fixed -1 to +1 heatmap legend remain. Expression-scale and
+multiple-testing details belong in the accompanying results/report.

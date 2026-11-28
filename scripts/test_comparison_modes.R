@@ -10,15 +10,41 @@ x <- matrix(rnorm(12 * 40), nrow = 12, dimnames = list(genes, ids))
 x[2, ] <- x[1, ] * 0.4 + x[2, ]; x[3, 1:4] <- NA; x[4, 5] <- Inf
 counts <- data.frame(Gene = genes, x, check.names = FALSE)
 metadata <- data.frame(SampleID = ids, Group = rep(c("Primary", "Normal"), each = 20))
-run <- function(name, selected = genes[1:4], mode = "all_pairs", ref = "", cap = 36, input = counts) {
+run <- function(name, selected = genes[1:4], mode = "all_pairs", ref = "", cap = 36, input = counts, ordering = "hierarchical") {
   output <- file.path(root, name)
   summary <- run_multi_correlation(input, metadata, "Gene", "SampleID", selected,
     "Group", c("Primary", "Normal"), update_genes = FALSE, comparison_mode = mode,
-    reference_gene = ref, max_scatter_pairs = cap, output_dir = output)
+    reference_gene = ref, max_scatter_pairs = cap, output_dir = output, gene_order = ordering)
   list(output = output, summary = summary)
 }
 all_pairs <- run("all_pairs")
 reference <- run("reference", mode = "reference_gene", ref = "FLT4")
+# Display order changes must preserve the complete statistical result.
+requested <- run("requested", ordering = "requested")
+reversed <- run("reversed", selected = rev(genes[1:4]), ordering = "requested")
+for (group in c("Primary", "Normal")) {
+  for (kind in c("correlation", "p_value", "fdr")) {
+    suffix <- paste0(group, "_", kind, "_matrix.tsv")
+    a <- read_table_auto(file.path(all_pairs$output, suffix))
+    b <- read_table_auto(file.path(requested$output, suffix))
+    c <- read_table_auto(file.path(reversed$output, suffix))
+    stopifnot(identical(b$gene, genes[1:4]), identical(names(b)[-1], genes[1:4]),
+              identical(c$gene, rev(genes[1:4])), identical(names(c)[-1], rev(genes[1:4])))
+    stopifnot(isTRUE(all.equal(as.matrix(a[match(b$gene, a$gene), b$gene]),
+                              as.matrix(b[, b$gene]), check.attributes = FALSE)))
+  }
+  stopifnot(identical(read_table_auto(file.path(all_pairs$output, paste0(group, "_pair_statistics.tsv"))),
+                     read_table_auto(file.path(requested$output, paste0(group, "_pair_statistics.tsv")))))
+}
+filtered <- counts; filtered[filtered$Gene == "FLT4", ids] <- 1
+filtered_run <- run("requested_filtered", selected = c("GENE4", "MISSING", "FLT4", "STC1", "GENE3"),
+                    input = filtered, ordering = "requested")
+for (group in c("Primary", "Normal")) {
+  mat <- read_table_auto(file.path(filtered_run$output, paste0(group, "_correlation_matrix.tsv")))
+  stopifnot(identical(mat$gene, c("GENE4", "STC1", "GENE3")))
+}
+stopifnot(inherits(tryCatch(run("bad_order", ordering = "alphabetical"), error = identity), "error"))
+
 for (group in c("Primary", "Normal")) {
   for (result in list(all_pairs, reference)) {
     rows <- read_table_auto(file.path(result$output, paste0(group, "_pair_statistics.tsv")))
