@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add optional categorical `color_by` metadata, shared palettes and legends in
+  every scatterplot layout. Preserve missing labels in gray and leave all
+  correlations/fits unchanged. Export sample-color mappings and level counts.
+- Preserve text metadata labels and reject duplicate selected sample IDs.
+
 - Add optional linear/LOESS fits and fitted-mean confidence bands to all
   scatterplot layouts, independent of correlation testing. Export fit status,
   warnings and curve coordinates; retain points when fitting is unavailable.

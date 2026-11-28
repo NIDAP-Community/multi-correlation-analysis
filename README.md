@@ -164,6 +164,7 @@ bash scripts/run_rscript_project.sh scripts/smoke_test.R
 bash scripts/run_rscript_project.sh scripts/test_scatterplots.R
 bash scripts/run_rscript_project.sh scripts/test_comparison_modes.R
 bash scripts/run_rscript_project.sh scripts/test_scatter_style.R
+bash scripts/run_rscript_project.sh scripts/test_color_by.R
 bash scripts/run_rscript_project.sh scripts/test_heatmap_scale.R
 ```
 
@@ -305,3 +306,44 @@ with method, sample count, fit status/warnings, confidence-band status and exact
 curve/band coordinates. With no fit, the status is `not_requested` and the curve
 table is empty. The OncoChat stage-out exposes a bounded `scatter_fit_summary`
 and packages both tables. These interface changes remain pending deployment.
+
+### Color points by sample metadata
+
+`--color-by response` (MCP: `"color_by": "response"`) colors points using a
+categorical column in the metadata file. Default is empty: use `point_color`.
+For OncoChat, add that exact alias to every long-format cohort SQL row alongside
+`sample_id`, `gene_symbol`, `normalized_expression`, and `group_label`.
+The stage-in adapter carries only the selected annotation, checks consistency
+across each sample's gene rows, and rejects missing columns or conflicting
+values (including a mixture of null and non-null labels for one sample).
+Reserved expression/identity/group column names cannot be reused as the
+extra annotation. Select the field using an approved definition and source;
+coloring does not infer treatment response from expression.
+
+The option supports up to eight nonmissing categorical labels, each at most
+80 characters. Colors are assigned in sorted label order and remain identical
+across all requested groups and panels in that run. A separate legend is
+provided for individual plots, matrices and grids. Missing/blank values remain
+in the analysis and are gray; all-missing fields yield a gray-only legend.
+The selected metadata color overrides `point_color`; size, opacity and shape
+still apply. Heatmap colors continue to represent correlation coefficients.
+
+Coloring does not split the tests or fitted lines: every correlation, p-value,
+FDR and curve still uses all eligible paired samples within its analysis
+category. To test response-specific relationships, explicitly define those
+analysis categories instead. Counts in the exported legend describe selected
+samples across the requested groups, not pair-specific finite observations.
+
+`scatter_color_legend.tsv` records the palette and counts;
+`scatter_color_metadata.tsv` maps each sample ID to its original label,
+missingness flag and color. Each category also exports `_scatter_colors.tsv`
+for alignment with `_scatter_expression.tsv`. OncoChat returns the bounded
+`scatter_color_summary` and packages these files. Staged metadata is read as
+text so labels such as `01` and `1` stay distinct; literal `NA` remains a label,
+whereas null/blank is missing. Selected metadata sample IDs must be unique.
+No response annotation has been verified or added for the BRCA demonstration;
+response-colored tests and previews use explicitly synthetic data.
+
+Deployment requires the matching analysis, stage-in and stage-out images plus
+the updated Fargate launcher and pending manifest. The launcher sends
+`CORRELATION_COLOR_BY` to stage-in and `--color-by` to the analysis container.
