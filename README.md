@@ -375,3 +375,57 @@ especially when isolated high-expression values compress the main cluster.
 Zoom limits may differ between categories and should not be used to compare
 absolute expression ranges across tissues. Image limits in the stage-out
 still apply; inspect `skipped_outputs` for large requests with many categories.
+
+### Explicit donor-matched tumor/normal cohorts
+
+`--donor-matching none|required` (MCP `donor_matching`, default `none`) controls
+cohort selection. `none` preserves the existing eligible-sample workflow; it
+does not imply donors are independent between groups. Ask users to choose when
+a tumor/normal comparison is ambiguous. "Paired" or "same patients" requests
+require matching; never silently fall back to `none` after a failure.
+
+The first `required` policy is
+`tcga_primary_solid_normal_complete_panel_v1`. It requires exactly two explicit
+categories, mapping uniquely to TCGA primary tumor `01` and solid-tissue normal
+`11`, within one project. The metadata TSV must add `donor_id`, `project_id` and
+`sample_type_code`; read codes as text to preserve leading zeros. For OncoChat,
+cohort SQL must return these three additional aliases on every gene/sample row,
+joined from verified sample/material/donor metadata. The stage-in checks that
+each sample has consistent identities and carries them into the metadata file.
+The analysis validates the supplied metadata; it does not independently query
+the database or prove upstream QC/release eligibility.
+
+Selection proceeds before correlations, color legends or axis calculations:
+
+1. Restrict to the two requested tissue categories. Each requested gene must
+   exist in the matrix; a missing gene stops the run.
+2. Exclude samples without finite values for the entire requested gene panel.
+3. Require one eligible sample per donor/tissue. Multiple candidates stop the
+   run: resolve them upstream using a documented, approved selection policy.
+   The application never ranks aliquots or chooses the smallest sample ID.
+4. Retain only donors with both tissues. Fewer than `min_samples` complete
+   pairs stops the run; no unmatched fallback occurs.
+
+This common complete-panel cohort ensures that missing values cannot silently
+change donor membership between gene pairs or tissues. Donors are matched by
+identity, not by stage or other clinical attributes; matching does not imply
+same biospecimen, aliquot, collection time or identical tissue composition.
+The first policy does not generalize TCGA codes to other datasets or tissues.
+
+`donor_pairs.tsv` records donor/project and the chosen tumor and normal sample
+IDs. `donor_selection_audit.tsv` records every submitted candidate and its
+selection/exclusion reason. `donor_matching_summary.tsv` reports candidate,
+eligible, matched, unmatched and incomplete-panel counts and policy. The
+stage-out exposes this summary and packages the tables. Counts cover the
+submitted candidates, not samples already excluded upstream by SQL or QC.
+
+Figures are labeled donor-matched. Correlations and fitted curves are still
+calculated separately within each tissue. This is not a paired test of the
+difference between tissue correlations or a paired differential-expression
+analysis. All gene comparisons in the selected family retain their existing
+within-tissue multiple-testing correction. Changing the donor cohort can change
+the resulting correlations; this is a scientific selection, unlike zooming.
+
+Deployment requires matching analysis, stage-in and stage-out images, the shim
+update that passes `CORRELATION_DONOR_MATCHING`, and promotion of the pending
+manifest. Registration or a local preview alone does not establish availability.

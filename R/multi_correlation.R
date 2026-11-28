@@ -432,7 +432,7 @@ outside_view <- function(x, y, xlim, ylim) {
   sum(is.finite(x) & is.finite(y) & (x < xlim[1] | x > xlim[2] | y < ylim[1] | y > ylim[2]))
 }
 scatter_title_suffix <- function(style) {
-  labels <- c(style$view_label, scatter_fit_label(style))
+  labels <- c(style$cohort_label, style$view_label, scatter_fit_label(style))
   labels <- labels[nzchar(labels)]
   if (length(labels)) paste0("\n", paste(labels, collapse = " | ")) else ""
 }
@@ -487,6 +487,59 @@ plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
   invisible(status)
 }
 
+# Versioned TCGA tumor/normal donor selection. No arbitrary aliquot ranking.
+select_donor_pairs <- function(counts, metadata, sample_column, category_column,
+                               genes, categories, min_samples, output_dir) {
+  required <- c("donor_id", "project_id", "sample_type_code")
+  if (!all(required %in% names(metadata))) stop("Donor matching requires donor_id, project_id and sample_type_code metadata.")
+  if (length(categories) != 2L || any(tolower(categories) == "all") || anyDuplicated(categories))
+    stop("Donor matching requires exactly two explicit tissue categories; pooling is not allowed.")
+  audit <- data.frame(sample_id = metadata[[sample_column]], donor_id = as.character(metadata$donor_id),
+    project_id = as.character(metadata$project_id), category = metadata[[category_column]],
+    sample_type_code = as.character(metadata$sample_type_code), reason = "outside_requested_categories")
+  requested <- which(audit$category %in% categories)
+  if (!length(requested)) stop("No samples in the requested matching categories.")
+  m <- audit[requested, , drop = FALSE]
+  for (field in required) {
+    if (anyNA(m[[field]]) || any(!nzchar(trimws(m[[field]]))) || any(grepl("[\t\r\n]", m[[field]])))
+      stop("Missing or invalid matching identity: ", field)
+  }
+  if (length(unique(m$project_id)) != 1L) stop("Donor matching requires one project/cohort.")
+  codes <- lapply(categories, function(g) unique(m$sample_type_code[m$category == g]))
+  if (any(lengths(codes) != 1L) || !setequal(unlist(codes), c("01", "11")))
+    stop("Matching categories must map uniquely to primary tumor (01) and solid-tissue normal (11).")
+  # Eligibility precedes intersection. Keep a common complete panel in both tissues.
+  expression <- as.matrix(counts[genes, m$sample_id, drop = FALSE])
+  complete <- colSums(!is.finite(expression)) == 0L
+  audit$reason[requested] <- ifelse(complete, "unmatched_donor", "incomplete_requested_gene_panel")
+  eligible <- m[complete, , drop = FALSE]
+  if (anyDuplicated(eligible[, c("donor_id", "sample_type_code")]))
+    stop("Multiple eligible samples per donor/tissue: supply a documented sample-selection policy before matching.")
+  tumor <- eligible[eligible$sample_type_code == "01", , drop = FALSE]
+  normal <- eligible[eligible$sample_type_code == "11", , drop = FALSE]
+  donors <- sort(intersect(tumor$donor_id, normal$donor_id))
+  tumor <- tumor[match(donors, tumor$donor_id), , drop = FALSE]
+  normal <- normal[match(donors, normal$donor_id), , drop = FALSE]
+  pairs <- data.frame(project_id = tumor$project_id, donor_id = donors,
+    tumor_sample_id = tumor$sample_id, normal_sample_id = normal$sample_id,
+    tumor_category = tumor$category, normal_category = normal$category)
+  selected <- c(pairs$tumor_sample_id, pairs$normal_sample_id)
+  audit$reason[audit$sample_id %in% selected] <- "selected"
+  write <- function(x, file) utils::write.table(x, file.path(output_dir, file), sep = "\t", quote = FALSE, row.names = FALSE)
+  write(pairs, "donor_pairs.tsv")
+  write(audit, "donor_selection_audit.tsv")
+  summary <- do.call(rbind, lapply(categories, function(g) data.frame(
+    category = g, donor_matching = "required", policy = "tcga_primary_solid_normal_complete_panel_v1",
+    candidate_samples = sum(m$category == g), eligible_samples = sum(eligible$category == g),
+    selected_samples = sum(audit$category == g & audit$reason == "selected"), matched_donors = length(donors),
+    unmatched_samples = sum(audit$category == g & audit$reason == "unmatched_donor"),
+    incomplete_panel_samples = sum(audit$category == g & audit$reason == "incomplete_requested_gene_panel"),
+    duplicate_policy = "error_on_multiple_eligible_samples", inference = "separate_tissue_correlations_not_paired_difference_test")))
+  write(summary, "donor_matching_summary.tsv")
+  if (length(donors) < min_samples) stop("Too few complete donor pairs; unmatched analysis is not substituted.")
+  metadata[metadata[[sample_column]] %in% selected, , drop = FALSE]
+}
+
 run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                   genes, category_column, categories,
                                   samples = character(), duplicate_policy = "max",
@@ -498,7 +551,9 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                   point_color = "#2369A0", point_size = 1, point_alpha = 0.6,
                                   point_shape = "circle", line_color = "#E69F00", line_width = 2,
                                   line_type = "solid", confidence_band = FALSE, color_by = "",
-                                  axis_range = "shared", zoom_view = FALSE) {
+                                  axis_range = "shared", zoom_view = FALSE, donor_matching = "none") {
+  if (length(donor_matching) != 1L || is.na(donor_matching) || !donor_matching %in% c("none", "required"))
+    stop("donor_matching must be none or required.")
   if (length(axis_range) != 1L || is.na(axis_range) || !axis_range %in% c("shared", "category"))
     stop("axis_range must be shared or category.")
   if (!is.logical(zoom_view) || length(zoom_view) != 1L || is.na(zoom_view)) stop("zoom_view must be true or false.")
@@ -548,6 +603,8 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
     reference_gene <- requested$normalized_gene[match(reference_gene, requested$input_gene)]
     if (!reference_gene %in% present_genes) stop("Reference gene is absent from the expression matrix.")
   }
+  if (donor_matching == "required" && length(missing_genes))
+    stop("Donor matching requires every requested gene in the input matrix.")
   if (length(present_genes) < 2L) stop("Fewer than two requested genes are present after normalization and filtering.")
   utils::write.table(data.frame(gene = missing_genes), file.path(output_dir, "missing_genes.tsv"),
                      sep = "\t", quote = FALSE, row.names = FALSE)
@@ -557,6 +614,12 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
   } else requested_categories <- categories
   if (anyDuplicated(vapply(requested_categories, safe_name, character(1)))) {
     stop("Requested category names collide after filename sanitization.")
+  }
+  if (donor_matching == "required") {
+    metadata <- select_donor_pairs(counts, metadata, sample_column, category_column,
+      present_genes, requested_categories, min_samples, output_dir)
+    selected_samples <- metadata[[sample_column]]
+    style$cohort_label <- "Donor-matched"
   }
   if (zoom_view) {
     names <- vapply(requested_categories, safe_name, character(1))
@@ -611,13 +674,14 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                prefix, min_samples, scatter_limits, comparison_mode,
                                reference_gene, max_scatter_pairs, style, coloring, axis_range, zoom_view)
         plot_heatmap(statistics$correlation,
-                     sprintf("Gene correlation: %s (n = %d)", category, length(category_samples)),
+                     sprintf("Gene correlation: %s (n = %d)%s", category, length(category_samples),
+                       if (donor_matching == "required") " | Donor-matched" else ""),
                      paste0(prefix, "_correlation_heatmap.png"), style = heatmap_style,
                      correlation_label = if (correlation_method == "spearman") "Spearman rho" else "Pearson r")
       }
     }
     summary_rows[[length(summary_rows) + 1L]] <- data.frame(
-      category = category, n_samples = length(category_samples), n_requested_genes = length(normalized_genes),
+      category = category, donor_matching = donor_matching, n_samples = length(category_samples), n_requested_genes = length(normalized_genes),
       n_present_genes = length(present_genes), n_missing_genes = length(missing_genes), status = status,
       stringsAsFactors = FALSE)
   }

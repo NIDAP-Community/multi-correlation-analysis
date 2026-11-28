@@ -20,3 +20,4 @@ jobs:
           Rscript --vanilla scripts/test_comparison_modes.R
           Rscript --vanilla scripts/test_color_by.R
           Rscript --vanilla scripts/test_axis_views.R
+          Rscript --vanilla scripts/test_donor_matching.R
