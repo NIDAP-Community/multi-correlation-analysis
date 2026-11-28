@@ -9,8 +9,9 @@ if (length(args) == 0L || any(args %in% c("--help", "-h"))) {
       "          --genes GENE1,GENE2 --category-column NAME --categories VALUE1,VALUE2\n\n",
       "Optional: --samples ID1,ID2 --duplicate-policy sum|max --correlation-method pearson|spearman\n",
       "          --min-samples 3 --update-genes true|false --heatmap-style circle|square\n",
-      "          --output-dir DIRECTORY\n\n",
-      "Exactly two requested genes also produce per-category scatterplots and plotted-data TSVs.\n", sep = "")
+      "          --comparison-mode all_pairs|reference_gene --reference-gene SYMBOL\n",
+      "          --max-scatter-pairs 36 --output-dir DIRECTORY\n\n",
+      "Small panels produce scatterplot matrices; reference-gene and larger panels use paginated grids.\n", sep = "")
   quit(status = 0)
 }
 
@@ -39,6 +40,14 @@ script_file <- sub("^--file=", "", script_argument[grepl("^--file=", script_argu
 script_dir <- if (!is.na(script_file) && nzchar(script_file)) dirname(normalizePath(script_file)) else getwd()
 source(file.path(script_dir, "R", "multi_correlation.R"))
 options <- parse_options(args)
+allowed <- c("counts", "metadata", "gene-column", "sample-column", "genes", "category-column", "categories",
+             "samples", "duplicate-policy", "correlation-method", "min-samples", "update-genes",
+             "heatmap-style", "comparison-mode", "reference-gene", "max-scatter-pairs", "output-dir")
+unknown <- setdiff(names(options), allowed)
+if (length(unknown)) stop("Unknown options: ", paste(unknown, collapse = ", "))
+options$`comparison-mode` <- options$`comparison-mode` %||% "all_pairs"
+options$`reference-gene` <- options$`reference-gene` %||% ""
+options$`max-scatter-pairs` <- options$`max-scatter-pairs` %||% "36"
 options$`heatmap-style` <- tolower(options$`heatmap-style` %||% "circle")
 required <- c("counts", "metadata", "gene-column", "sample-column", "genes", "category-column", "categories")
 missing <- required[!required %in% names(options)]
@@ -55,7 +64,9 @@ summary <- run_multi_correlation(
   min_samples = as.integer(options$`min-samples` %||% 3L),
   update_genes = parse_bool(options$`update-genes` %||% "true"),
   heatmap_style = options$`heatmap-style`,
-  output_dir = options$`output-dir` %||% "/output")
+  output_dir = options$`output-dir` %||% "/output",
+  comparison_mode = options$`comparison-mode`, reference_gene = options$`reference-gene`,
+  max_scatter_pairs = as.numeric(options$`max-scatter-pairs`))
 utils::write.table(data.frame(option = names(options), value = unlist(options, use.names = FALSE)),
                    file.path(options$`output-dir` %||% "/output", "run_parameters.tsv"),
                    sep = "\t", quote = FALSE, row.names = FALSE)

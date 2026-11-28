@@ -30,8 +30,10 @@ COPY entrypoint.R /app/entrypoint.R
 COPY test_data /app/test_data
 COPY scripts/smoke_test.R /app/scripts/smoke_test.R
 COPY scripts/test_scatterplots.R /app/scripts/test_scatterplots.R
+COPY scripts/test_comparison_modes.R /app/scripts/test_comparison_modes.R
 RUN Rscript --vanilla /app/scripts/smoke_test.R
 RUN Rscript --vanilla /app/scripts/test_scatterplots.R
+RUN Rscript --vanilla /app/scripts/test_comparison_modes.R
 
 ENTRYPOINT ["Rscript", "/app/entrypoint.R"]
 CMD ["--help"]

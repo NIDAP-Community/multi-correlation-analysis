@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add explicit all-pairs and reference-gene comparison modes. Apply BH
+  correction across valid tested pairs in the selected mode within each group.
+- Add scatterplot matrices for 3–8 eligible genes and paginated grids for
+  reference-gene/larger panels; retain full results when display is capped.
+- Export complete pair statistics, compact plot expression, a plot index and
+  gene exclusion statuses. Validate the reference and reject unknown CLI options.
+- Enforce the requested minimum paired sample count in statistical testing.
+
 - Add per-category scatterplots for exactly two requested genes, preserving
   the existing heatmaps and correlation/p-value/FDR matrices.
 - Export plotted sample coordinates and paired-sample/exclusion statistics.

@@ -49,12 +49,14 @@ for (method in c("spearman", "pearson")) {
   }
   stopifnot(!file.exists(file.path(result$output, "all_correlation_scatter.png")))
 }
-# Multi-gene panels retain their existing heatmap workflow without all-pairs expansion.
+# Small multi-gene panels now add one bounded scatterplot matrix per category.
 panel <- run("panel", genes = c("FLT4", "STC1", "OTHER"))
-stopifnot(length(list.files(panel$output, pattern = "scatter")) == 0)
-# A missing third requested gene must not silently turn a panel into a two-gene request.
+stopifnot(length(list.files(panel$output, pattern = "scatter_matrix.png")) == 2)
+# Missing genes must be recorded when only two eligible genes remain.
 missing <- run("missing", genes = c("FLT4", "STC1", "MISSING"))
-stopifnot(length(list.files(missing$output, pattern = "scatter")) == 0)
+missing_status <- read_table_auto(file.path(missing$output, "Primary_gene_status.tsv"))
+stopifnot(missing_status$status[missing_status$gene == "MISSING"] == "missing_gene",
+          all(missing$summary$n_missing_genes == 1))
 # Each gene has >=3 finite values, but only two paired values: explain omission.
 sparse <- counts
 sparse[1, ids[1:6]] <- c(1, 2, 3, NA, NA, NA)

@@ -83,44 +83,72 @@ S03,HER2
 
 ## Outputs
 
-The working branch adds automatic scatterplots for requests containing exactly
-two genes. This addition is **not included in the published v0.1.1 image**.
-Build a new image from this source to use it.
+The working branch adds the modes below. They are **not included in the
+published v0.1.1 image**; build a new image from this source to use them.
 
-For each category, the application writes:
+### Comparison modes
 
-- `<category>_correlation_matrix.tsv`
-- `<category>_p_value_matrix.tsv`
-- `<category>_fdr_matrix.tsv` (Benjamini-Hochberg correction across unique gene pairs)
-- `<category>_correlation_heatmap.png` (circle/bubble by default; square when requested)
+- `--comparison-mode all_pairs` (default): test each unique gene pair.
+- `--comparison-mode reference_gene --reference-gene STC1`: test STC1 against
+  each other requested gene. STC1 must be included in `--genes`. A missing or
+  non-variable reference does not trigger a substitute reference or all-pairs run.
 
-For an exactly two-gene request such as `--genes FLT4,STC1`, each eligible
-category also produces:
+For example, use `--genes STC1,FLT4,ESR1,PGR --comparison-mode reference_gene
+--reference-gene STC1 --categories Primary,Normal` with validated input tissue
+labels to produce separate reference-gene grids. These flags accompany the
+existing required counts/metadata and column flags. For all-pairs matrices,
+use the same genes with `--comparison-mode all_pairs` and no reference.
 
-- `<category>_correlation_scatter.png`: one point per sample, with the first
-  requested gene on x and the second on y; category, paired sample count,
-  Pearson r or Spearman rho, p-value and within-category BH FDR are shown.
-- `<category>_scatter_data.tsv`: the exact sample IDs, category and expression
-  coordinates used in the plot.
-- `<category>_scatter_statistics.tsv`: the statistics, category and paired
-  sample counts, nonfinite-value exclusions and plotting status.
+BH correction covers **all valid tested comparisons in the chosen mode within
+one category**, independently of plot limits. Reference mode therefore has a
+different testing family from all-pairs mode. Non-reference pairs are NA in
+reference-mode matrices. Pair-specific minimum sample count and variation are
+required for each test; invalid comparisons have an explicit status and NA
+statistics. No between-category comparison test or automatic pooling is added.
 
-Scatterplots use the same finite paired observations and statistics as the
-matrices. Values stay on the supplied expression scale. Axes share ranges
-across the requested categories. No trend line, extra transformation, pooling,
-or between-group significance test is added. With two genes there is only one
-unique test per category, so its within-category BH FDR equals its p-value.
-Use explicit categories such as `--categories Primary,Normal` to keep tissues
-separate; tissue identities must already be validated in the supplied metadata.
+### Figures
 
-At least `--min-samples` finite paired observations with variation in both
-genes are required for a scatterplot. Pair-level insufficiency is reported in
-the scatter statistics; categories rejected earlier remain documented in
-`analysis_summary.tsv`. No scatterplot is produced for a larger requested
-panel, even if only two genes survive filtering. Existing heatmaps and matrix
-outputs are retained. Use a fresh output directory for each run.
+- Two eligible genes: the existing `<category>_correlation_scatter.png`.
+- All-pairs with 3–8 eligible genes and no display truncation:
+  `<category>_scatter_matrix.png`. Diagonal cells show per-gene distributions,
+  lower cells show scatterplots, and upper cells show pair-specific n,
+  Pearson r/Spearman rho, p-value and BH FDR.
+- Reference mode and larger panels: `<category>_scatter_grid_page_001.png`,
+  etc., with up to nine panels per page. The reference gene is always x.
+- Existing `<category>_correlation_heatmap.png` remains available.
 
-It also writes `analysis_summary.tsv`, `gene_normalization.tsv`, `missing_genes.tsv`, and `run_parameters.tsv` for review and provenance.
+`--max-scatter-pairs 36` limits displayed pairs per category (range 1–200).
+Eligible pairs are displayed in requested-gene order, never selected by their
+p-value or correlation strength. If the limit is smaller than a small panel's
+pair count, grids replace its full matrix. **All tested numerical results are
+retained**, including undisplayed pairs. The plot index records omissions.
+Axes retain input expression units and consistent per-gene ranges across the
+requested groups. No fitted line or extra transformation is added. A diagonal
+histogram uses all finite values for that gene; off-diagonal panels use only
+finite pairs, so their sample counts may differ.
+
+### Tables and provenance
+
+Each analyzed category writes correlation, p-value and FDR matrices plus:
+
+- `<category>_pair_statistics.tsv`: every selected pair, n, exclusions, method,
+  statistics, status, FDR family and the number of valid tests in that family.
+- `<category>_scatter_expression.tsv`: sample IDs and exact expression values
+  after existing preprocessing. Pairwise finite filtering reconstructs every
+  plotted coordinate without duplicating large datasets for every pair.
+- `<category>_scatter_plot_index.tsv`: the figure for each pair, invalid-pair
+  status or `omitted_display_limit`.
+- `<category>_gene_status.tsv`: included, missing and insufficient/constant genes.
+
+Two-gene runs also retain `_scatter_data.tsv` and `_scatter_statistics.tsv` for
+compatibility. A reduced panel can produce a two-gene plot; all removed genes
+remain explicit in the gene-status and summary tables. A constant reference
+is reported as `reference_gene_not_variable` without substituting another test.
+
+The existing `analysis_summary.tsv`, `gene_normalization.tsv`, `missing_genes.tsv`
+and CLI `run_parameters.tsv` remain. Use a fresh output directory for each run.
+The generic OncoChat output adapter has separate figure/file size limits;
+clients must report any transport-level skipped-output warnings as well.
 
 ## Local validation
 
@@ -129,6 +157,7 @@ Run the compact representative fixture:
 ```bash
 bash scripts/run_rscript_project.sh scripts/smoke_test.R
 bash scripts/run_rscript_project.sh scripts/test_scatterplots.R
+bash scripts/run_rscript_project.sh scripts/test_comparison_modes.R
 ```
 
 After building the image, validate its public container interface:
