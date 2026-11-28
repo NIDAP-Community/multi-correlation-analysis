@@ -163,6 +163,7 @@ Run the compact representative fixture:
 bash scripts/run_rscript_project.sh scripts/smoke_test.R
 bash scripts/run_rscript_project.sh scripts/test_scatterplots.R
 bash scripts/run_rscript_project.sh scripts/test_comparison_modes.R
+bash scripts/run_rscript_project.sh scripts/test_scatter_style.R
 bash scripts/run_rscript_project.sh scripts/test_heatmap_scale.R
 ```
 
