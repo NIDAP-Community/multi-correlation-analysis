@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix heatmap colors to blue (-1), white (0), red (+1), with a visible labeled
+  legend in both circle and square styles. Use one base-R renderer so optional
+  package availability cannot change scale, direction or legend behavior.
+- Regenerate BRCA heatmap previews from saved numerical matrices; statistics
+  and earlier evidence artifacts remain unchanged.
+
 - Add explicit all-pairs and reference-gene comparison modes. Apply BH
   correction across valid tested pairs in the selected mode within each group.
 - Add scatterplot matrices for 3–8 eligible genes and paginated grids for

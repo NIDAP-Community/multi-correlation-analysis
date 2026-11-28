@@ -160,28 +160,76 @@ write_matrix_tsv <- function(matrix, path) {
   utils::write.table(output, path, sep = "\t", quote = FALSE, row.names = FALSE)
 }
 
-plot_heatmap <- function(correlation, title, path, style = "circle") {
-  if (!style %in% c("circle", "square")) {
-    stop("heatmap_style must be 'circle' or 'square'.")
+correlation_colors <- function(values) {
+  if (any(is.infinite(values)) || any(abs(values[is.finite(values)]) > 1 + 1e-12)) {
+    stop("Correlation values must be between -1 and 1, or missing.")
   }
+  palette <- grDevices::colorRampPalette(c("#2166AC", "#FFFFFF", "#B2182B"))(1001)
+  result <- rep("#E5E5E5", length(values))
+  finite <- is.finite(values)
+  # Fixed mapping for every group, independent of observed minima/maxima.
+  indices <- round((pmax(-1, pmin(1, values[finite])) + 1) * 500) + 1L
+  result[finite] <- palette[indices]
+  result
+}
+
+plot_heatmap <- function(correlation, title, path, style = "circle",
+                         correlation_label = "Correlation") {
+  if (!style %in% c("circle", "square")) stop("heatmap_style must be 'circle' or 'square'.")
+  if (!is.matrix(correlation) || nrow(correlation) != ncol(correlation) || nrow(correlation) < 2L) {
+    stop("Expected a square correlation matrix with at least two genes.")
+  }
+  colors <- matrix(correlation_colors(as.vector(correlation)), nrow = nrow(correlation))
+  n <- nrow(correlation)
   grDevices::png(path, width = 1800, height = 1600, res = 220)
   on.exit(grDevices::dev.off(), add = TRUE)
-  if (requireNamespace("corrplot", quietly = TRUE)) {
-    # corrplot's "circle" method is a bubble correlation plot: area encodes
-    # correlation magnitude and colour encodes direction. Its "color" method
-    # is presented to users as the square alternative.
-    corrplot_method <- if (style == "circle") "circle" else "color"
-    corrplot::corrplot(correlation, method = corrplot_method, type = "upper", order = "original",
-                       addCoef.col = "black", number.cex = 0.65, tl.col = "black",
-                       tl.srt = 45, mar = c(1, 1, 3, 1), title = title)
-  } else {
-    n <- nrow(correlation)
-    graphics::image(seq_len(n), seq_len(n), correlation, zlim = c(-1, 1),
-      col = grDevices::colorRampPalette(c("#2166AC", "#F7F7F7", "#B2182B"))(100),
-      axes = FALSE, xlab = "", ylab = "", main = title)
-    graphics::axis(1, at = seq_len(n), labels = colnames(correlation), las = 2, cex.axis = 0.7)
-    graphics::axis(2, at = seq_len(n), labels = rownames(correlation), las = 2, cex.axis = 0.7)
+  graphics::layout(matrix(c(1, 2), nrow = 1), widths = c(5, 1.3))
+  graphics::par(oma = c(2, 0, 0, 0), mar = c(2, 6, 6, 0.5))
+  graphics::plot.new()
+  graphics::plot.window(xlim = c(0.5, n + 0.5), ylim = c(0.5, n + 0.5),
+                         asp = 1, xaxs = "i", yaxs = "i")
+  label_size <- max(0.45, min(1, 8 / n))
+  for (i in seq_len(n)) for (j in i:n) {
+    x <- j; y <- n - i + 1; value <- correlation[i, j]
+    graphics::rect(x - 0.5, y - 0.5, x + 0.5, y + 0.5,
+                    col = "white", border = "#DDDDDD")
+    if (!is.finite(value)) {
+      graphics::rect(x - 0.48, y - 0.48, x + 0.48, y + 0.48,
+                      col = "#E5E5E5", border = NA)
+    } else if (style == "square") {
+      graphics::rect(x - 0.48, y - 0.48, x + 0.48, y + 0.48,
+                      col = colors[i, j], border = NA)
+    } else if (value != 0) {
+      graphics::symbols(x, y, circles = 0.46 * sqrt(min(1, abs(value))),
+                         inches = FALSE, add = TRUE, bg = colors[i, j], fg = NA)
+    }
+    label <- if (is.finite(value)) sprintf("%.2f", value) else "NA"
+    ink <- if (is.finite(value) && abs(value) >= 0.65) "white" else "black"
+    graphics::text(x, y, label, cex = label_size * 0.85, col = ink)
   }
+  graphics::axis(2, at = n:1, labels = rownames(correlation), las = 1,
+                 tick = FALSE, line = -0.3, cex.axis = label_size)
+  graphics::text(seq_len(n), n + 0.6, colnames(correlation), srt = 45,
+                 adj = c(0, 0), xpd = NA, cex = label_size)
+  graphics::mtext(paste(strwrap(title, width = 55), collapse = "\n"),
+                  side = 3, line = 3.7, font = 2, cex = 1)
+  # Draw our own fixed legend so the output never depends on corrplot availability.
+  graphics::par(mar = c(4, 0.5, 6, 3))
+  graphics::plot.new()
+  graphics::plot.window(xlim = c(0, 1), ylim = c(-1.3, 1.3), xaxs = "i", yaxs = "i")
+  edges <- seq(-1, 1, length.out = 1002)
+  graphics::rect(0.1, head(edges, -1), 0.35, tail(edges, -1),
+                 col = correlation_colors(seq(-1, 1, length.out = 1001)), border = NA)
+  graphics::rect(0.1, -1, 0.35, 1, border = "#555555")
+  ticks <- c(-1, -0.5, 0, 0.5, 1)
+  graphics::axis(4, at = ticks, labels = c("-1", "-0.5", "0", "0.5", "1"),
+                 pos = 0.35, las = 1, cex.axis = 0.85, tck = -0.07)
+  graphics::text(0.2, 1.2, correlation_label, cex = 0.85, xpd = NA)
+  graphics::rect(0.1, -1.2, 0.35, -1.1, col = "#E5E5E5", border = "#555555")
+  graphics::text(0.43, -1.15, "NA", adj = 0, cex = 0.8)
+  note <- if (style == "circle") "Circle area = |correlation|; blue = negative, white = zero, red = positive" else
+    "Fixed correlation scale: blue = -1, white = 0, red = +1; grey = not tested/unavailable"
+  graphics::mtext(note, side = 1, outer = TRUE, line = 0.4, cex = 0.75)
 }
 
 plot_two_gene_scatter <- function(sample_by_gene, statistics, category, method,
@@ -332,7 +380,8 @@ run_multi_correlation <- function(counts, metadata, gene_column, sample_column,
                                reference_gene, max_scatter_pairs)
         plot_heatmap(statistics$correlation,
                      sprintf("Gene correlation: %s (n = %d)", category, length(category_samples)),
-                     paste0(prefix, "_correlation_heatmap.png"), style = heatmap_style)
+                     paste0(prefix, "_correlation_heatmap.png"), style = heatmap_style,
+                     correlation_label = if (correlation_method == "spearman") "Spearman rho" else "Pearson r")
       }
     }
     summary_rows[[length(summary_rows) + 1L]] <- data.frame(

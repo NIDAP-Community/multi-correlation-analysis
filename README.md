@@ -115,7 +115,12 @@ statistics. No between-category comparison test or automatic pooling is added.
   Pearson r/Spearman rho, p-value and BH FDR.
 - Reference mode and larger panels: `<category>_scatter_grid_page_001.png`,
   etc., with up to nine panels per page. The reference gene is always x.
-- Existing `<category>_correlation_heatmap.png` remains available.
+- Existing `<category>_correlation_heatmap.png` remains available. Both styles
+  now use an explicit fixed scale: blue at -1, white at 0, red at +1. A labeled
+  color legend is always shown with ticks at -1, -0.5, 0, 0.5 and 1. Missing or
+  untested cells are grey and labeled NA. Coefficients are never row-scaled or
+  mapped to each panel's observed minimum/maximum. Circle area represents the
+  absolute coefficient. Rendering uses base R consistently in every environment.
 
 `--max-scatter-pairs 36` limits displayed pairs per category (range 1–200).
 Eligible pairs are displayed in requested-gene order, never selected by their
@@ -158,6 +163,7 @@ Run the compact representative fixture:
 bash scripts/run_rscript_project.sh scripts/smoke_test.R
 bash scripts/run_rscript_project.sh scripts/test_scatterplots.R
 bash scripts/run_rscript_project.sh scripts/test_comparison_modes.R
+bash scripts/run_rscript_project.sh scripts/test_heatmap_scale.R
 ```
 
 After building the image, validate its public container interface:
@@ -204,7 +210,7 @@ The published `v0.1.1` image targets `linux/amd64`, uses `/data` as read-only in
 ## Requirements
 
 - R 4.5.x (the container uses `rocker/r-ver:4.5.2`)
-- `corrplot` for circle/bubble or square correlation heatmaps; a base-R heatmap fallback is available
+- Base R graphics for both heatmap styles, including fixed correlation colors and legend
 - L2P for automatic gene-symbol updates
 - Docker, Apptainer, or Singularity for container execution
 
